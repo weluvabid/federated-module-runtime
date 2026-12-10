@@ -258,6 +258,7 @@ export type ModuleLifecycleState =
 
 export interface ModuleInstance {
   initialize(context: RuntimeContext): void | Promise<void>;
+  /** Optional replacement staging hook; runs before adapter mount preparation and publication. */
   prepare?(context: RuntimeContext): void | Promise<void>;
   update?(update: ModuleUpdate, context: RuntimeContext): void | Promise<void>;
   /**
@@ -297,7 +298,16 @@ interface ModuleAdapterBase {
   ): ModuleInstance | Promise<ModuleInstance>;
 }
 
-/** Framework-specific translation and bounded mount primitives. */
+/**
+ * Framework-specific translation and bounded mount primitives.
+ *
+ * `prepareMount()` must be side-effect isolated until commit; if it rejects, it must leave no
+ * externally published mount behind. For adapters advertising `atomicReplacement`, a successful
+ * `commitMount(prepared, previous)` must atomically publish `active` and retire the exact
+ * `previous` handle (returned as `retired`). If commit rejects, the previous handle must remain
+ * active and the prepared token must remain abortable. FMR relies on these guarantees to preserve
+ * the old generation when staging or commit fails.
+ */
 export type ModuleAdapter =
   | (ModuleAdapterBase & {
       readonly capabilities: { readonly mount: false; readonly atomicReplacement: false };
@@ -330,6 +340,10 @@ export type ModuleAdapter =
         target: MountTarget,
         context: RuntimeContext,
       ): PreparedMount | Promise<PreparedMount>;
+      /**
+       * With `atomicReplacement`, commit is all-or-nothing: rejection leaves `previous` active;
+       * success returns that exact handle as `retired`.
+       */
       commitMount(
         prepared: PreparedMount,
         previous: MountedHandle | undefined,

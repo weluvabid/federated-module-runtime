@@ -31,8 +31,15 @@ Neither integration resolves dependencies or owns runtime orchestration.
 `FMRRuntime` activates an immutable `ResolvedPlan` in dependency-first order. It serializes operations
 per module with `async-mutex`, validates dependency availability, pins active providers while
 dependents use them, and exposes explicit `mount`, `update`, `dispose`, and `disposeAll` operations.
-A different artifact cannot replace an active module through `activate`; replacement is a separate
-protocol so it cannot accidentally become an in-place mutation.
+A different artifact cannot replace an active module through `activate`; `replace()` stages a new
+generation, initializes and prepares it, then publishes it at a single ownership handoff. Mounted
+replacement requires the same adapter instance to advertise `atomicReplacement`; adapters must
+leave the previous mount untouched when preparation or commit fails and return the exact retired
+handle after a successful commit. The previous generation is disposed only after the handoff.
+A module with active dependents cannot be replaced because those dependents retain its generation.
+A further replacement is blocked until prior retired generations are collected. Failed adapter
+retirement is retained and can be retried with `retryRetired()`; module disposal and resource cleanup
+remain one-shot. Retirement failure never rolls back the new active generation.
 
 Each activation receives a monotonically increasing per-module generation and an `AbortSignal`.
 Disposal aborts in-flight work before waiting for the module's serialized lifecycle slot. A fresh,

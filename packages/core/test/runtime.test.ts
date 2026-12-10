@@ -5,6 +5,8 @@ import type {
   ModuleAdapter,
   ModuleLoader,
   ModuleManifest,
+  MountedHandle,
+  PreparedMount,
   ResolvedModule,
   ResolvedPlan,
   RuntimeContext,
@@ -78,7 +80,7 @@ function setup(
         value: { namespace: request.manifest.id },
       })),
   };
-  const adapter: ModuleAdapter = options.adapter ?? {
+  const headlessAdapter: ModuleAdapter = {
     id: 'headless',
     contractVersion: 1,
     capabilities: { mount: false, atomicReplacement: false },
@@ -89,8 +91,14 @@ function setup(
         dispose: () => undefined,
       })),
   };
+  const adapter = options.adapter ?? headlessAdapter;
 
   loaders.register(loader);
+
+  if (adapter.id !== 'headless') {
+    adapters.register(headlessAdapter);
+  }
+
   adapters.register(adapter);
   let sequence = 0;
   const runtime = new FMRRuntime({
@@ -372,6 +380,316 @@ describe('FMRRuntime activation', () => {
 });
 
 describe('FMRRuntime lifecycle and diagnostics', () => {
+  it('replaces an unmounted generation only after the new generation initializes', async () => {
+    const initialized: string[] = [];
+    const disposed: string[] = [];
+    const { runtime } = setup({
+      instantiate: (loaded) => ({
+        initialize: () => {
+          initialized.push(loaded.manifest.artifact.id);
+        },
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+    });
+    const first = manifest('app.shell');
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+
+    await runtime.activate(plan(module(first)));
+    await runtime.replace(plan(module(next)));
+
+    expect(initialized).toEqual(['app.shell-artifact', 'app-shell-v2']);
+    expect(disposed).toEqual(['app.shell-artifact']);
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      { artifactId: 'app-shell-v2', generation: 2, state: 'ready' },
+    ]);
+  });
+
+  it('rejects replacing a provider while active dependents retain its generation', async () => {
+    const { runtime } = setup();
+    const provider = manifest('shared.core');
+    const app = manifest('app.shell');
+
+    await runtime.activate(
+      plan(module(provider), module(app, [{ kind: 'module', moduleId: 'shared.core' }])),
+    );
+    const nextProvider = {
+      ...provider,
+      artifact: { ...provider.artifact, id: 'shared-core-v2' },
+    };
+
+    await expect(runtime.replace(plan(module(nextProvider)))).rejects.toThrowError(
+      expect.objectContaining({ code: 'REPLACEMENT_FAILED' }),
+    );
+    expect(runtime.inspect('shared.core')).toMatchObject([
+      { artifactId: 'shared.core-artifact', generation: 1, state: 'ready' },
+    ]);
+  });
+
+  it('keeps the previous generation active when replacement preparation fails', async () => {
+    const disposed: string[] = [];
+    const { runtime } = setup({
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        prepare: () => {
+          if (loaded.manifest.artifact.id === 'app-shell-v2') {
+            throw new Error('preparation rejected');
+          }
+        },
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+    });
+    const first = manifest('app.shell');
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+
+    await runtime.activate(plan(module(first)));
+    await expect(runtime.replace(plan(module(next)))).rejects.toThrowError(
+      expect.objectContaining({ code: 'REPLACEMENT_FAILED' }),
+    );
+
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      { artifactId: 'app.shell-artifact', generation: 1, state: 'ready' },
+    ]);
+    expect(disposed).toEqual(['app-shell-v2']);
+
+    const recovered = { ...first, artifact: { ...first.artifact, id: 'app-shell-v3' } };
+
+    await runtime.replace(plan(module(recovered)));
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      { artifactId: 'app-shell-v3', generation: 3, state: 'ready' },
+    ]);
+  });
+
+  it('atomically hands a mounted generation to its replacement before retiring the old one', async () => {
+    const calls: string[] = [];
+    const oldHandle = { value: 'old-mounted' };
+    const newHandle = { value: 'new-mounted' };
+    const adapter: ModuleAdapter = {
+      id: 'dom',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => {
+          calls.push(`initialize:${loaded.manifest.artifact.id}`);
+        },
+        dispose: () => {
+          calls.push(`dispose:${loaded.manifest.artifact.id}`);
+        },
+      }),
+      prepareMount: async (_instance, target) => {
+        calls.push(`prepare:${target.id}`);
+
+        return { value: target.id };
+      },
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) => {
+        calls.push(`commit:${previous === undefined ? 'initial' : 'replacement'}`);
+
+        return previous === undefined
+          ? { active: oldHandle }
+          : { active: newHandle, retired: previous };
+      },
+      abortMount: async () => {
+        calls.push('abort');
+      },
+      releaseMount: async (mounted) => {
+        calls.push(`release:${mounted.value}`);
+      },
+    };
+    const { runtime } = setup({ adapter });
+    const first = manifest('app.shell', { adapter: 'dom' });
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+    const target = { id: 'root', value: {} };
+
+    await runtime.activate(plan(module(first)), {
+      mountTargets: new Map([['app.shell', target]]),
+    });
+    await runtime.replace(plan(module(next)));
+
+    expect(calls).toEqual([
+      'initialize:app.shell-artifact',
+      'prepare:root',
+      'commit:initial',
+      'initialize:app-shell-v2',
+      'prepare:root',
+      'commit:replacement',
+      'release:old-mounted',
+      'dispose:app.shell-artifact',
+    ]);
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      { artifactId: 'app-shell-v2', generation: 2, state: 'mounted', mountTargetId: 'root' },
+    ]);
+  });
+
+  it('keeps the previous mount active when atomic commit rejects', async () => {
+    const oldHandle = { value: 'old-mounted' };
+    const abortMount = vi.fn(async () => undefined);
+    const releaseMount = vi.fn(async () => undefined);
+    const disposed: string[] = [];
+    const adapter: ModuleAdapter = {
+      id: 'dom',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) => {
+        if (previous !== undefined) {
+          throw new Error('atomic handoff rejected');
+        }
+
+        return { active: oldHandle };
+      },
+      abortMount,
+      releaseMount,
+    };
+    const { runtime } = setup({ adapter });
+    const first = manifest('app.shell', { adapter: 'dom' });
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+    const target = { id: 'root', value: {} };
+
+    await runtime.activate(plan(module(first)), {
+      mountTargets: new Map([['app.shell', target]]),
+    });
+    await expect(runtime.replace(plan(module(next)))).rejects.toThrowError(
+      expect.objectContaining({ code: 'REPLACEMENT_FAILED' }),
+    );
+
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      { artifactId: 'app.shell-artifact', generation: 1, state: 'mounted' },
+    ]);
+    expect(abortMount).toHaveBeenCalledOnce();
+    expect(releaseMount).not.toHaveBeenCalled();
+    expect(disposed).toEqual(['app-shell-v2']);
+  });
+
+  it('rejects mounted replacement before loading when the adapter is not atomic', async () => {
+    const load = vi.fn(async (request: LoadRequest) => ({
+      manifest: request.manifest,
+      value: {},
+    }));
+    const adapter: ModuleAdapter = {
+      id: 'dom',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: false },
+      instantiate: async () => ({ initialize: () => undefined, dispose: () => undefined }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async () => ({ active: { value: 'mounted' } }),
+      abortMount: async () => undefined,
+      releaseMount: async () => undefined,
+    };
+    const { runtime } = setup({ adapter, load });
+    const first = manifest('app.shell', { adapter: 'dom' });
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+
+    await runtime.activate(plan(module(first)), {
+      mountTargets: new Map([['app.shell', { id: 'root', value: {} }]]),
+    });
+    const loadCount = load.mock.calls.length;
+
+    await expect(runtime.replace(plan(module(next)))).rejects.toThrowError(
+      expect.objectContaining({ code: 'REPLACEMENT_FAILED' }),
+    );
+    expect(load).toHaveBeenCalledTimes(loadCount);
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      { artifactId: 'app.shell-artifact', generation: 1, state: 'mounted' },
+    ]);
+  });
+
+  it('retains a retired generation when mount release fails and retries cleanup separately', async () => {
+    const released: string[] = [];
+    const disposed: string[] = [];
+    const oldHandle = { value: 'old-mounted' };
+    const newHandle = { value: 'new-mounted' };
+    const releaseMount = vi.fn(async (mounted: { readonly value: unknown }) => {
+      released.push(String(mounted.value));
+
+      if (
+        mounted === oldHandle &&
+        released.filter((value) => value === 'old-mounted').length === 1
+      ) {
+        throw new Error('temporary release failure');
+      }
+    });
+    const adapter: ModuleAdapter = {
+      id: 'dom',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) =>
+        previous === undefined ? { active: oldHandle } : { active: newHandle, retired: previous },
+      abortMount: async () => undefined,
+      releaseMount,
+    };
+    const { runtime } = setup({ adapter });
+    const first = manifest('app.shell', { adapter: 'dom' });
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+    const target = { id: 'root', value: {} };
+
+    await runtime.activate(plan(module(first)), {
+      mountTargets: new Map([['app.shell', target]]),
+    });
+    await runtime.replace(plan(module(next)));
+
+    expect(runtime.inspect('app.shell')[0]?.artifactId).toBe('app-shell-v2');
+    expect(disposed).not.toContain('app.shell-artifact');
+
+    const reports = await runtime.retryRetired('app.shell');
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ mountReleased: true, moduleDisposed: true, failures: [] });
+    expect(disposed).toContain('app.shell-artifact');
+    expect(runtime.inspect('app.shell')[0]?.artifactId).toBe('app-shell-v2');
+  });
+  it('keeps old dependency providers pinned until failed retirement is collected', async () => {
+    const oldHandle = { value: 'old-mounted' };
+    const newHandle = { value: 'new-mounted' };
+    let releaseAttempts = 0;
+    const adapter: ModuleAdapter = {
+      id: 'dom',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: async () => ({ initialize: () => undefined, dispose: () => undefined }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) =>
+        previous === undefined ? { active: oldHandle } : { active: newHandle, retired: previous },
+      abortMount: async () => undefined,
+      releaseMount: async (mounted) => {
+        if (mounted === oldHandle && releaseAttempts++ === 0) {
+          throw new Error('temporary retired mount release failure');
+        }
+      },
+    };
+    const { runtime } = setup({ adapter });
+    const provider = manifest('shared.core');
+    const first = manifest('app.shell', { adapter: 'dom' });
+    const dependent = module(first, [{ kind: 'module', moduleId: 'shared.core' }]);
+    const next = { ...first, artifact: { ...first.artifact, id: 'app-shell-v2' } };
+
+    await runtime.activate(plan(module(provider), dependent), {
+      mountTargets: new Map([['app.shell', { id: 'root', value: {} }]]),
+    });
+    await runtime.replace(plan(module(next)));
+
+    await expect(runtime.dispose('shared.core')).rejects.toThrowError(
+      expect.objectContaining({ code: 'INVALID_TRANSITION' }),
+    );
+    await runtime.retryRetired('app.shell');
+    await expect(runtime.dispose('shared.core')).resolves.toMatchObject({ moduleDisposed: true });
+  });
+
   it('mounts through adapter hooks, updates and disposes in order', async () => {
     const calls: string[] = [];
     const adapter: ModuleAdapter = {
