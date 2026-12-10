@@ -26,3 +26,4 @@ pnpm hooks:install
 - `@federated-module-runtime/core` — the coordination kernel.
 - `@federated-module-runtime/opentelemetry` — optional OpenTelemetry API bridge for runtime events and decisions.
 - `@federated-module-runtime/dom` — optional framework-neutral browser DOM adapter with atomic root-element replacement.
+- `@federated-module-runtime/esm-loader` — optional native ECMAScript module acquisition integration.
