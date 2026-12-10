@@ -643,7 +643,27 @@ describe('FMRRuntime lifecycle and diagnostics', () => {
     });
     await runtime.replace(plan(module(next)));
 
-    expect(runtime.inspect('app.shell')[0]?.artifactId).toBe('app-shell-v2');
+    expect(runtime.inspect('app.shell')).toMatchObject([
+      {
+        artifactId: 'app-shell-v2',
+        generation: 2,
+        ownership: 'current',
+        state: 'mounted',
+      },
+      {
+        artifactId: 'app.shell-artifact',
+        generation: 1,
+        ownership: 'retired',
+        state: 'failed',
+        cleanup: {
+          mount: 'published',
+          module: 'pending',
+          resources: 'pending',
+          retryable: true,
+        },
+      },
+    ]);
+    expect(runtime.snapshot().instances).toHaveLength(2);
     expect(disposed).not.toContain('app.shell-artifact');
 
     const reports = await runtime.retryRetired('app.shell');
@@ -768,6 +788,7 @@ describe('FMRRuntime lifecycle and diagnostics', () => {
     expect(first.moduleDisposed).toBe(false);
     expect(dispose).not.toHaveBeenCalled();
     expect(runtime.inspect('app.shell')[0]?.state).toBe('failed');
+    expect(runtime.diagnostics.events().at(-1)?.error?.retryable).toBe(true);
 
     const second = await runtime.dispose('app.shell');
 

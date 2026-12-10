@@ -447,12 +447,27 @@ export interface RuntimeDecision {
   readonly details?: JsonObject;
 }
 
+export interface ModuleCleanupSnapshot {
+  /** Adapter-owned mount state retained by the runtime. */
+  readonly mount: 'none' | 'prepared' | 'published';
+  /** Module disposal is deliberately one-shot after invocation. */
+  readonly module: 'pending' | 'disposed' | 'failed';
+  /** Resource cleanup is deliberately one-shot after invocation. */
+  readonly resources: 'pending' | 'disposed' | 'failed';
+  /** True only while retry-safe adapter cleanup still owns a token or handle. */
+  readonly retryable: boolean;
+}
+
 export interface ModuleInstanceSnapshot {
   readonly moduleId: ModuleId;
   readonly artifactId: ArtifactId;
   readonly instanceId: InstanceId;
   readonly generation: Generation;
   readonly state: ModuleLifecycleState;
+  /** `current` is the generation currently associated with the module ID; `retired` is retained cleanup. */
+  readonly ownership: 'current' | 'retired';
+  /** Present after cleanup has started or when the generation has failed. */
+  readonly cleanup?: ModuleCleanupSnapshot;
   readonly mountTargetId?: string;
 }
 

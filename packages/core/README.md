@@ -51,9 +51,12 @@ hook rather than dropping an owned instance.
 `ModuleResourceScope` provides child scopes and reverse-registration-order cleanup. Disposal is
 idempotent, attempts every cleanup, and reports failures without short-circuiting later cleanup.
 A failed prepared-mount abort or published-mount release retains its token/handle and failed
-instance record so adapter cleanup can be retried; dependency provider pins remain held until the
-dependent is fully disposed. Module disposal and resource cleanup are one-shot because FMR cannot
-know whether a rejected hook partially applied its side effects.
+instance record so adapter cleanup can be retried; these adapter cleanup errors are marked
+`retryable`. Module disposal and resource cleanup are one-shot because FMR cannot know whether a
+rejected hook partially applied its side effects. Runtime snapshots and `inspect()` include retained
+retired generations, tagged with `ownership: 'retired'`, and expose their cleanup state so hosts can
+see outstanding mount ownership and whether adapter cleanup remains retryable. Current generations
+are tagged `ownership: 'current'` and appear first for a module.
 
 `runtime.diagnostics` exposes bounded event/trace retention, immutable snapshots, per-module
 inspection and listener subscriptions. Listener exceptions are isolated from lifecycle execution.

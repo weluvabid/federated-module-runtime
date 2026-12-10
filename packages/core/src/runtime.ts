@@ -117,6 +117,7 @@ function runtimeError(
   moduleId?: ModuleId,
   cause?: unknown,
   phase?: string,
+  retryable = false,
 ): FMRRuntimeError {
   return new FMRRuntimeError({
     code,
@@ -125,6 +126,7 @@ function runtimeError(
     ...(moduleId === undefined ? {} : { moduleId }),
     ...(cause === undefined ? {} : { cause }),
     ...(phase === undefined ? {} : { phase }),
+    retryable,
   });
 }
 
@@ -351,6 +353,7 @@ export class FMRRuntime {
       }
 
       this.#diagnosticsStore.completeTrace(traceId);
+      this.#refreshSnapshots();
 
       return Object.freeze(reports);
     });
@@ -610,6 +613,7 @@ export class FMRRuntime {
                 moduleId,
                 cause,
                 'mount-abort',
+                true,
               ).toRuntimeError(),
             }),
           );
@@ -638,6 +642,7 @@ export class FMRRuntime {
                 moduleId,
                 cause,
                 'mount-release',
+                true,
               ).toRuntimeError(),
             }),
           );
@@ -1987,6 +1992,7 @@ export class FMRRuntime {
             record.manifest.id,
             new AggregateError([cause, abortCause]),
             'mount-abort',
+            true,
           );
         }
       }
@@ -2032,6 +2038,7 @@ export class FMRRuntime {
             record.manifest.id,
             cause,
             'mount-abort',
+            true,
           ).toRuntimeError(),
         });
         this.#emit(
@@ -2069,6 +2076,7 @@ export class FMRRuntime {
             record.manifest.id,
             cause,
             'mount-release',
+            true,
           ).toRuntimeError(),
         });
         this.#emit(
@@ -2204,21 +2212,62 @@ export class FMRRuntime {
     }
   }
 
-  #snapshotRecord(record: RuntimeInstanceRecord): ModuleInstanceSnapshot {
+  #snapshotRecord(
+    record: RuntimeInstanceRecord,
+    ownership: ModuleInstanceSnapshot['ownership'] = 'current',
+  ): ModuleInstanceSnapshot {
+    const cleanupStarted =
+      record.state === 'failed' ||
+      record.state === 'disposing' ||
+      record.state === 'disposed' ||
+      record.moduleDisposeAttempted ||
+      record.resourceReport !== undefined ||
+      record.preparedMount !== undefined ||
+      record.mountedHandle !== undefined;
+    const cleanup = cleanupStarted
+      ? Object.freeze({
+          mount:
+            record.preparedMount !== undefined
+              ? ('prepared' as const)
+              : record.mountedHandle !== undefined
+                ? ('published' as const)
+                : ('none' as const),
+          module: record.moduleDisposeFailure
+            ? ('failed' as const)
+            : record.moduleDisposed
+              ? ('disposed' as const)
+              : ('pending' as const),
+          resources:
+            record.resourceReport === undefined
+              ? ('pending' as const)
+              : record.resourceReport.failures.length > 0
+                ? ('failed' as const)
+                : ('disposed' as const),
+          retryable: record.preparedMount !== undefined || record.mountedHandle !== undefined,
+        })
+      : undefined;
+
     return Object.freeze({
       moduleId: record.manifest.id,
       artifactId: record.manifest.artifact.id,
       instanceId: record.instanceId,
       generation: record.generation,
       state: record.state,
+      ownership,
+      ...(cleanup === undefined ? {} : { cleanup }),
       ...(record.mountTarget === undefined ? {} : { mountTargetId: record.mountTarget.id }),
     });
   }
 
   #snapshotInstances(): readonly ModuleInstanceSnapshot[] {
-    return Object.freeze(
-      [...this.#instances.values()].map((record) => this.#snapshotRecord(record)),
+    const current = [...this.#instances.values()].map((record) =>
+      this.#snapshotRecord(record, 'current'),
     );
+    const retired = [...this.#retiredInstances.values()].flatMap((records) =>
+      records.map((record) => this.#snapshotRecord(record, 'retired')),
+    );
+
+    return Object.freeze([...current, ...retired]);
   }
 
   #refreshSnapshots(): void {
