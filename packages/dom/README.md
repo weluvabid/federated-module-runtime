@@ -74,3 +74,26 @@ The adapter ID is `browser-dom`; manifests select it with `adapter: { id: 'brows
 
 The adapter uses only browser DOM APIs and FMR contracts. It has no runtime dependencies beyond the
 contracts package.
+
+## Real-browser integration tests
+
+The workspace includes a Playwright harness that exercises the adapter against native browser DOM
+implementations in Chromium, Firefox and WebKit. It covers custom-element connection callbacks,
+`MutationObserver` records, detached mount targets, serialized concurrent replacements, and
+recovery when external code moves an owned root.
+
+Install the workspace dependencies and browser binaries once:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium firefox webkit
+```
+
+Run the browser integration suite:
+
+```sh
+pnpm test:browser
+```
+
+The browser harness is test-only. Playwright and its browser binaries are not runtime dependencies
+of `@federated-module-runtime/dom` or `@federated-module-runtime/core`.

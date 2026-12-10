@@ -19,10 +19,12 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "hooks:install": "sh ./scripts/install-hooks.sh",
-    "check:architecture": "node ./scripts/check-core-boundary.mjs"
+    "check:architecture": "node ./scripts/check-core-boundary.mjs",
+    "test:browser": "pnpm exec tsup --config browser-tests/tsup.config.ts && pnpm exec playwright test --config playwright.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "^24.3.0",
     "@types/semver": "7.8.0",
     "eslint": "^9.35.0",

@@ -4,3 +4,6 @@ dist/
 build/
 target/
 pnpm-lock.yaml
+.browser-test/
+playwright-report/
+test-results/
