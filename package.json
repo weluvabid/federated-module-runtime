@@ -9,15 +9,17 @@
   },
   "scripts": {
     "build": "pnpm --recursive --if-present build",
-    "check": "pnpm test && pnpm typecheck && pnpm lint && pnpm format:check",
+    "check": "pnpm check:architecture && pnpm test && pnpm typecheck && pnpm lint && pnpm format:check",
     "clean": "pnpm --recursive --if-present clean",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "hooks:install": "sh ./scripts/install-hooks.sh"
+    "hooks:install": "sh ./scripts/install-hooks.sh",
+    "check:architecture": "node ./scripts/check-core-boundary.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",

@@ -22,4 +22,5 @@ pnpm hooks:install
 
 ## Packages
 
+- `@federated-module-runtime/contracts` — canonical integration and runtime contracts.
 - `@federated-module-runtime/core` — the coordination kernel.

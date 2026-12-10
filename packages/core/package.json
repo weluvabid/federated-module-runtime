@@ -51,5 +51,8 @@
   "homepage": "https://github.com/federated-module-runtime/federated-module-runtime#readme",
   "bugs": {
     "url": "https://github.com/federated-module-runtime/federated-module-runtime/issues"
+  },
+  "dependencies": {
+    "@federated-module-runtime/contracts": "workspace:*"
   }
 }

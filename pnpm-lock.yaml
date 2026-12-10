@@ -182,7 +182,6 @@ settings:
   excludeLinksFromLockfile: false
 
 importers:
-
   .:
     devDependencies:
       '@eslint/js':
@@ -216,7 +215,14 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@24.19.4)(supports-color@7.2.0)
 
-  packages/core: {}
+
+  packages/contracts: {}
+
+  packages/core:
+    dependencies:
+      '@federated-module-runtime/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
 packages:
 
