@@ -245,6 +245,16 @@ importers:
         specifier: 1.9.0
         version: 1.9.0
 
+  packages/dom:
+    dependencies:
+      '@federated-module-runtime/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      '@federated-module-runtime/core':
+        specifier: workspace:*
+        version: link:../core
+
 packages:
 
   '@opentelemetry/api@1.9.0':
