@@ -190,6 +190,9 @@ importers:
       '@types/node':
         specifier: ^24.3.0
         version: 24.19.4
+      '@types/semver':
+        specifier: 7.8.0
+        version: 7.8.0
       eslint:
         specifier: ^9.35.0
         version: 9.39.5(supports-color@7.2.0)
@@ -220,11 +223,25 @@ importers:
 
   packages/core:
     dependencies:
+      '@dagrejs/graphlib':
+        specifier: 4.0.5
+        version: 4.0.5
       '@federated-module-runtime/contracts':
         specifier: workspace:*
         version: link:../contracts
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
 
 packages:
+
+  '@dagrejs/graphlib@4.0.5':
+    resolution: {integrity: sha512-7xrBTqIts3o+PMUZX97wSc+7TUbW+/rULzGNCTP6yooNVDXbzw4Wutg/H/xOutTB/c/k0YqOAavgPh4/Zk9PFA==}
+    license: MIT
+
+  '@types/semver@7.8.0':
+    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
+    license: MIT
 
   '@esbuild/aix-ppc64@0.27.7':
     resolution: {integrity: sha512-EKX3Qwmhz1eMdEJokhALr0YiD0lhQNwDqkPYyPhiSwKrh7/4KRjQc04sZ8db+5DVVnZ1LmbNDI1uAMPEUBnQPg==}
@@ -1569,6 +1586,10 @@ packages:
     engines: {node: '>=10'}
 
 snapshots:
+
+  '@dagrejs/graphlib@4.0.5': {}
+
+  '@types/semver@7.8.0': {}
 
   '@esbuild/aix-ppc64@0.27.7':
     optional: true

@@ -123,9 +123,10 @@ export interface RegistrySnapshot {
 export type ResolvedDependency =
   | { readonly moduleId: ModuleId; readonly kind: 'module' }
   | {
-      readonly moduleId: ModuleId;
       readonly kind: 'capability';
       readonly capabilityId: CapabilityId;
+      readonly provider:
+        { readonly kind: 'module'; readonly moduleId: ModuleId } | { readonly kind: 'host' };
     };
 
 export interface ResolvedModule {
@@ -148,6 +149,7 @@ export interface ResolutionDecision {
   readonly requesterId?: ModuleId;
   readonly moduleId?: ModuleId;
   readonly artifactId?: ArtifactId;
+  readonly capabilityId?: CapabilityId;
   readonly reason: ResolutionDecisionReason;
 }
 

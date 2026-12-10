@@ -1,4 +1,5 @@
 import type { SemanticVersion, VersionRange } from '@federated-module-runtime/contracts';
+import semver from 'semver';
 import { FMRRuntimeError } from './errors.js';
 
 function invalidVersion(message: string): never {
@@ -39,6 +40,12 @@ function toPlainRecord(
   return value as Record<string, unknown>;
 }
 
+export function versionToString(version: SemanticVersion): string {
+  const base = `${version.major}.${version.minor}.${version.patch}`;
+
+  return version.prerelease?.length ? `${base}-${version.prerelease.join('.')}` : base;
+}
+
 export function validateSemanticVersion(
   value: unknown,
   label = 'version',
@@ -62,23 +69,29 @@ export function validateSemanticVersion(
       invalidVersion(`${label}.prerelease must be an array`);
     }
 
-    for (const [index, identifier] of version['prerelease'].entries()) {
+    for (let index = 0; index < version['prerelease'].length; index += 1) {
+      if (!Object.hasOwn(version['prerelease'], index)) {
+        invalidVersion(`${label}.prerelease contains a sparse entry at index ${index}`);
+      }
+
+      const identifier: unknown = version['prerelease'][index];
+
       if (typeof identifier === 'number') {
         if (!Number.isSafeInteger(identifier) || identifier < 0) {
           invalidVersion(`${label}.prerelease[${index}] must be a non-negative safe integer`);
         }
       } else if (typeof identifier === 'string') {
-        if (identifier.length === 0 || !/^[0-9A-Za-z-]+$/.test(identifier)) {
-          invalidVersion(`${label}.prerelease[${index}] is not a valid identifier`);
-        }
-
-        if (/^0[0-9]+$/.test(identifier)) {
-          invalidVersion(`${label}['prerelease'][${index}] must not contain leading zeroes`);
+        if (identifier.length === 0) {
+          invalidVersion(`${label}.prerelease[${index}] must not be empty`);
         }
       } else {
         invalidVersion(`${label}.prerelease[${index}] must be a string or number`);
       }
     }
+  }
+
+  if (semver.valid(versionToString(value as SemanticVersion), { loose: false }) === null) {
+    invalidVersion(`${label} is not a valid semantic version`);
   }
 }
 
@@ -90,12 +103,16 @@ export function validateVersionRange(
 
   assertAllowedKeys(range, ['lower', 'upper', 'excluded', 'includePrerelease'], label);
 
+  if (Reflect.ownKeys(range).length === 0) {
+    invalidRange(`${label} must specify at least one range constraint or prerelease policy`);
+  }
+
   if (range['lower'] !== undefined) {
     validateBound(range['lower'], `${label}.lower`);
   }
 
   if (range['upper'] !== undefined) {
-    validateBound(range['upper'], `${label}['upper']`);
+    validateBound(range['upper'], `${label}.upper`);
   }
 
   if (range['excluded'] !== undefined) {
@@ -125,9 +142,9 @@ export function validateVersionRange(
   if (range['lower'] !== undefined && range['upper'] !== undefined) {
     const lower = range['lower'] as { version: SemanticVersion; inclusive: boolean };
     const upper = range['upper'] as { version: SemanticVersion; inclusive: boolean };
-    const comparison = compareVersions(lower['version'], upper.version);
+    const comparison = compareVersions(lower.version, upper.version);
 
-    if (comparison > 0 || (comparison === 0 && (!lower['inclusive'] || !upper.inclusive))) {
+    if (comparison > 0 || (comparison === 0 && (!lower.inclusive || !upper.inclusive))) {
       invalidRange(`${label} has an empty or inverted interval`);
     }
   }
@@ -149,112 +166,61 @@ function validateBound(value: unknown, label: string): void {
   const bound = toPlainRecord(value, label, invalidRange);
 
   assertAllowedKeys(bound, ['version', 'inclusive'], label);
-  validateSemanticVersion(bound['version'], `${label}['version']`);
+
+  try {
+    validateSemanticVersion(bound['version'], `${label}.version`);
+  } catch (error) {
+    invalidRange(error instanceof Error ? error.message : `${label}.version is invalid`);
+  }
 
   if (typeof bound['inclusive'] !== 'boolean') {
     invalidRange(`${label}.inclusive must be a boolean`);
   }
 }
 
-/** Returns -1, 0 or 1 using SemVer precedence (build metadata is not represented). */
+/** Delegates SemVer precedence to node-semver after validating FMR's structured value. */
 export function compareVersions(left: SemanticVersion, right: SemanticVersion): -1 | 0 | 1 {
-  for (const part of ['major', 'minor', 'patch'] as const) {
-    if (left[part] < right[part]) {
-      return -1;
-    }
-
-    if (left[part] > right[part]) {
-      return 1;
-    }
+  try {
+    return semver.compare(versionToString(left), versionToString(right)) as -1 | 0 | 1;
+  } catch (error) {
+    invalidVersion(error instanceof Error ? error.message : 'version comparison failed');
   }
-
-  const a = left.prerelease ?? [];
-  const b = right['prerelease'] ?? [];
-
-  if (a.length === 0 && b.length === 0) {
-    return 0;
-  }
-
-  if (a.length === 0) {
-    return 1;
-  }
-
-  if (b.length === 0) {
-    return -1;
-  }
-
-  const length = Math.min(a.length, b.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const x = a[index];
-    const y = b[index];
-
-    if (x === undefined || y === undefined) {
-      invalidVersion('prerelease identifiers must not contain sparse entries');
-    }
-
-    if (x === y) {
-      continue;
-    }
-
-    const xNumeric = typeof x === 'number' || /^\d+$/.test(x);
-    const yNumeric = typeof y === 'number' || /^\d+$/.test(y);
-
-    if (xNumeric && yNumeric) {
-      const xText = String(x);
-      const yText = String(y);
-
-      if (xText.length !== yText.length) {
-        return xText.length < yText.length ? -1 : 1;
-      }
-
-      return xText < yText ? -1 : 1;
-    }
-
-    if (xNumeric) {
-      return -1;
-    }
-
-    if (yNumeric) {
-      return 1;
-    }
-
-    return String(x) < String(y) ? -1 : 1;
-  }
-
-  if (a.length === b.length) {
-    return 0;
-  }
-
-  return a.length < b.length ? -1 : 1;
 }
 
-export function versionToString(version: SemanticVersion): string {
-  const base = `${version.major}.${version.minor}.${version.patch}`;
+function toSemverRange(range: VersionRange): string {
+  const comparators: string[] = [];
 
-  return version['prerelease']?.length ? `${base}-${version['prerelease'].join('.')}` : base;
+  if (range.lower !== undefined) {
+    comparators.push(
+      `${range.lower.inclusive ? '>=' : '>'}${versionToString(range.lower.version)}`,
+    );
+  }
+
+  if (range.upper !== undefined) {
+    comparators.push(
+      `${range.upper.inclusive ? '<=' : '<'}${versionToString(range.upper.version)}`,
+    );
+  }
+
+  return comparators.length === 0 ? '*' : comparators.join(' ');
 }
 
 export function satisfiesVersionRange(version: SemanticVersion, range: VersionRange): boolean {
-  if (version['prerelease']?.length && range['includePrerelease'] !== true) {
+  if (version.prerelease?.length && range.includePrerelease !== true) {
     return false;
   }
 
-  if (range['lower'] !== undefined) {
-    const comparison = compareVersions(version, range['lower'].version);
+  const candidate = versionToString(version);
+  const matchesInterval = semver.satisfies(candidate, toSemverRange(range), {
+    includePrerelease: range.includePrerelease === true,
+  });
 
-    if (comparison < 0 || (comparison === 0 && !range['lower'].inclusive)) {
-      return false;
-    }
+  if (!matchesInterval) {
+    return false;
   }
 
-  if (range['upper'] !== undefined) {
-    const comparison = compareVersions(version, range['upper']['version']);
-
-    if (comparison > 0 || (comparison === 0 && !range['upper']['inclusive'])) {
-      return false;
-    }
-  }
-
-  return !(range['excluded'] ?? []).some((excluded) => compareVersions(version, excluded) === 0);
+  // FMR's structured contract supports exact exclusions independently of interval bounds.
+  return !(range.excluded ?? []).some((excluded) =>
+    semver.eq(candidate, versionToString(excluded)),
+  );
 }

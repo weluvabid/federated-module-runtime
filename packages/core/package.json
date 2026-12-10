@@ -53,6 +53,8 @@
     "url": "https://github.com/federated-module-runtime/federated-module-runtime/issues"
   },
   "dependencies": {
-    "@federated-module-runtime/contracts": "workspace:*"
+    "@dagrejs/graphlib": "4.0.5",
+    "@federated-module-runtime/contracts": "workspace:*",
+    "semver": "7.8.6"
   }
 }

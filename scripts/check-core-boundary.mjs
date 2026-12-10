@@ -7,6 +7,7 @@ const coreRoot = join(root, 'packages', 'core');
 const sourceRoot = join(coreRoot, 'src');
 const packageJson = JSON.parse(readFileSync(join(coreRoot, 'package.json'), 'utf8'));
 const allowedPackagePrefix = '@federated-module-runtime/';
+const allowedExternalDependencies = new Set(['@dagrejs/graphlib', 'semver']);
 const violations = [];
 
 function collectTypeScriptFiles(directory) {
@@ -27,7 +28,10 @@ function collectTypeScriptFiles(directory) {
 }
 
 function inspectModuleSpecifier(specifier, file, node, sourceFile) {
-  if (specifier.startsWith(allowedPackagePrefix) && Object.hasOwn(dependencies, specifier)) {
+  if (
+    (specifier.startsWith(allowedPackagePrefix) || allowedExternalDependencies.has(specifier)) &&
+    Object.hasOwn(dependencies, specifier)
+  ) {
     return;
   }
 
@@ -55,7 +59,10 @@ const dependencies = {
 };
 
 for (const dependency of Object.keys(dependencies)) {
-  if (!dependency.startsWith(allowedPackagePrefix)) {
+  if (
+    !dependency.startsWith(allowedPackagePrefix) &&
+    !allowedExternalDependencies.has(dependency)
+  ) {
     violations.push(`packages/core/package.json declares forbidden dependency '${dependency}'`);
   }
 }
