@@ -1,4 +1,5 @@
 export * from './errors.js';
+export * from './integrations.js';
 export * from './manifest.js';
 export * from './planner.js';
 export * from './registry.js';
