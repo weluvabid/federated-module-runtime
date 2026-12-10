@@ -16,7 +16,7 @@ const manifest = {
   version: { major: 2, minor: 1, patch: 0 },
   artifact: {
     id: 'catalog-build-2026-12-10.1',
-    integrity: 'sha256-Zm9v',
+    integrity: 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   },
   loader: {
     id: 'native-esm',
