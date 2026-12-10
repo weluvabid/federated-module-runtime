@@ -396,6 +396,7 @@ export type RuntimeErrorCode =
   | 'CLEANUP_TIMEOUT'
   | 'REPLACEMENT_FAILED'
   | 'TIMEOUT'
+  | 'RUNTIME_SHUTTING_DOWN'
   | 'INTERNAL_ERROR';
 
 export type RuntimeErrorOrigin =

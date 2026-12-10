@@ -188,6 +188,10 @@ export class FMRRuntime {
   readonly #now: () => number;
   readonly #monotonicNow: () => number;
   readonly #diagnosticsStore: RuntimeDiagnosticsStore;
+  #shutdownState: 'open' | 'closing' | 'closed' = 'open';
+  #shutdownPromise: Promise<readonly InstanceDisposalReport[]> | undefined;
+  #activeOperations = 0;
+  #quiescenceResolver: (() => void) | undefined;
 
   constructor(options: FMRRuntimeOptions) {
     if (
@@ -231,6 +235,19 @@ export class FMRRuntime {
   async activate(
     plan: ResolvedPlan,
     options: ActivationOptions = {},
+  ): Promise<readonly ModuleInstanceSnapshot[]> {
+    const leave = this.#enterOperation();
+
+    try {
+      return await this.#activatePlan(plan, options);
+    } finally {
+      leave();
+    }
+  }
+
+  async #activatePlan(
+    plan: ResolvedPlan,
+    options: ActivationOptions,
   ): Promise<readonly ModuleInstanceSnapshot[]> {
     if (!isObject(plan) || !Array.isArray(plan.modules) || !Array.isArray(plan.decisions)) {
       throw runtimeError('DEPENDENCY_CONFLICT', 'runtime', 'resolved plan is invalid');
@@ -277,6 +294,19 @@ export class FMRRuntime {
     plan: ResolvedPlan,
     options: ReadonlyMap<ModuleId, ReplacementOptions> = new Map(),
   ): Promise<readonly ModuleInstanceSnapshot[]> {
+    const leave = this.#enterOperation();
+
+    try {
+      return await this.#replacePlan(plan, options);
+    } finally {
+      leave();
+    }
+  }
+
+  async #replacePlan(
+    plan: ResolvedPlan,
+    options: ReadonlyMap<ModuleId, ReplacementOptions>,
+  ): Promise<readonly ModuleInstanceSnapshot[]> {
     if (!isObject(plan) || !Array.isArray(plan.modules) || !Array.isArray(plan.decisions)) {
       throw runtimeError('DEPENDENCY_CONFLICT', 'runtime', 'resolved replacement plan is invalid');
     }
@@ -296,6 +326,16 @@ export class FMRRuntime {
    * A failed adapter release never rolls back the already-published new generation.
    */
   async retryRetired(moduleId: ModuleId): Promise<readonly InstanceDisposalReport[]> {
+    const leave = this.#enterOperation(true);
+
+    try {
+      return await this.#retryRetired(moduleId);
+    } finally {
+      leave();
+    }
+  }
+
+  async #retryRetired(moduleId: ModuleId): Promise<readonly InstanceDisposalReport[]> {
     return this.#withModuleLock(moduleId, async () => {
       const retired = this.#retiredInstances.get(moduleId) ?? [];
 
@@ -365,6 +405,16 @@ export class FMRRuntime {
 
   /** Mounts an initialized instance through its selected adapter. */
   async mount(moduleId: ModuleId, target: MountTarget): Promise<ModuleInstanceSnapshot> {
+    const leave = this.#enterOperation();
+
+    try {
+      return await this.#mount(moduleId, target);
+    } finally {
+      leave();
+    }
+  }
+
+  async #mount(moduleId: ModuleId, target: MountTarget): Promise<ModuleInstanceSnapshot> {
     return this.#withModuleLock(moduleId, async () => {
       if (this.#disposeRequested.has(moduleId)) {
         throw runtimeError(
@@ -440,6 +490,16 @@ export class FMRRuntime {
 
   /** Updates a ready or mounted instance under per-module lifecycle exclusion. */
   async update(moduleId: ModuleId, update: ModuleUpdate): Promise<ModuleInstanceSnapshot> {
+    const leave = this.#enterOperation();
+
+    try {
+      return await this.#update(moduleId, update);
+    } finally {
+      leave();
+    }
+  }
+
+  async #update(moduleId: ModuleId, update: ModuleUpdate): Promise<ModuleInstanceSnapshot> {
     return this.#withModuleLock(moduleId, async () => {
       if (this.#disposeRequested.has(moduleId)) {
         throw runtimeError(
@@ -553,6 +613,16 @@ export class FMRRuntime {
 
   /** Aborts in-flight work immediately, then serializes disposal behind that work. */
   async dispose(moduleId: ModuleId): Promise<InstanceDisposalReport> {
+    const leave = this.#enterOperation(true);
+
+    try {
+      return await this.#dispose(moduleId);
+    } finally {
+      leave();
+    }
+  }
+
+  async #dispose(moduleId: ModuleId): Promise<InstanceDisposalReport> {
     const dependents = this.#dependents.get(moduleId);
 
     if (dependents && dependents.size > 0) {
@@ -737,6 +807,16 @@ export class FMRRuntime {
    * Best-effort disposal in reverse activation order; one failure does not skip unrelated modules.
    */
   async disposeAll(): Promise<readonly InstanceDisposalReport[]> {
+    const leave = this.#enterOperation(true);
+
+    try {
+      return await this.#disposeAll();
+    } finally {
+      leave();
+    }
+  }
+
+  async #disposeAll(): Promise<readonly InstanceDisposalReport[]> {
     const moduleIds = [
       ...new Set([...this.#instances.keys(), ...this.#retiredInstances.keys()]),
     ].reverse();
@@ -744,7 +824,7 @@ export class FMRRuntime {
 
     for (const moduleId of moduleIds) {
       try {
-        reports.push(await this.dispose(moduleId));
+        reports.push(await this.#dispose(moduleId));
       } catch (cause) {
         const record = this.#instances.get(moduleId);
         const error =
@@ -770,10 +850,85 @@ export class FMRRuntime {
         );
       }
 
-      reports.push(...(await this.retryRetired(moduleId)));
+      reports.push(...(await this.#retryRetired(moduleId)));
     }
 
     return Object.freeze(reports);
+  }
+
+  /**
+   * Permanently closes this runtime, aborts admitted work, waits for it to settle, then disposes
+   * active and retired generations. Concurrent callers share the same shutdown promise/report.
+   * Do not await shutdown from a module lifecycle hook; that hook is part of the quiescence barrier.
+   */
+  shutdown(): Promise<readonly InstanceDisposalReport[]> {
+    if (this.#shutdownPromise !== undefined) {
+      return this.#shutdownPromise;
+    }
+
+    this.#shutdownState = 'closing';
+
+    for (const controller of this.#controllers.values()) {
+      controller.abort('runtime shutdown requested');
+    }
+
+    for (const controller of this.#replacementControllers.values()) {
+      controller.abort('runtime shutdown requested');
+    }
+
+    this.#shutdownPromise = this.#finishShutdown();
+
+    return this.#shutdownPromise;
+  }
+
+  async #finishShutdown(): Promise<readonly InstanceDisposalReport[]> {
+    await this.#waitForQuiescence();
+    const reports = await this.#disposeAll();
+
+    this.#shutdownState = 'closed';
+    this.#refreshSnapshots();
+
+    return reports;
+  }
+
+  #enterOperation(allowAfterShutdown = false): () => void {
+    if (
+      this.#shutdownState !== 'open' &&
+      !(allowAfterShutdown && this.#shutdownState === 'closed')
+    ) {
+      throw runtimeError(
+        'RUNTIME_SHUTTING_DOWN',
+        'runtime',
+        `runtime '${this.runtimeId}' is ${this.#shutdownState} and does not accept new operations`,
+      );
+    }
+
+    this.#activeOperations += 1;
+    let left = false;
+
+    return () => {
+      if (left) {
+        return;
+      }
+
+      left = true;
+      this.#activeOperations -= 1;
+
+      if (this.#activeOperations === 0) {
+        this.#quiescenceResolver?.();
+        this.#quiescenceResolver = undefined;
+      }
+    };
+  }
+
+  #waitForQuiescence(): Promise<void> {
+    if (this.#activeOperations === 0) {
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => {
+      this.#quiescenceResolver = resolve;
+    });
   }
 
   snapshot(): RuntimeSnapshot {
@@ -792,6 +947,15 @@ export class FMRRuntime {
     const moduleId = resolved.manifest.id;
 
     await this.#withModuleLock(moduleId, async () => {
+      if (this.#shutdownState !== 'open') {
+        throw runtimeError(
+          'OPERATION_CANCELLED',
+          'runtime',
+          `activation of '${moduleId}' was cancelled by runtime shutdown`,
+          moduleId,
+        );
+      }
+
       if (this.#disposeRequested.has(moduleId)) {
         throw runtimeError(
           'OPERATION_CANCELLED',
@@ -1192,6 +1356,15 @@ export class FMRRuntime {
     const moduleId = resolved.manifest.id;
 
     await this.#withModuleLock(moduleId, async () => {
+      if (this.#shutdownState !== 'open') {
+        throw runtimeError(
+          'OPERATION_CANCELLED',
+          'runtime',
+          `replacement of '${moduleId}' was cancelled by runtime shutdown`,
+          moduleId,
+        );
+      }
+
       if (this.#disposeRequested.has(moduleId)) {
         throw runtimeError(
           'OPERATION_CANCELLED',

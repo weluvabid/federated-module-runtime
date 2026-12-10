@@ -74,6 +74,19 @@ snapshots, and retrieve retained traces.
 `RuntimeSnapshot.sequence` and each event/decision sequence provide ordering; timestamps are not
 used for ordering.
 
-`disposeAll()` is best-effort and walks instances in reverse activation order. A dependent that fails
-to dispose keeps its provider pinned; the report for that provider records the blocked disposal while
-unrelated modules are still processed.
+`disposeAll()` is best-effort and non-terminal: it walks instances in reverse activation order, but
+the runtime remains open for later activation. A dependent that fails to dispose keeps its provider
+pinned; the report for that provider records the blocked disposal while unrelated modules are still
+processed.
+
+`shutdown()` is the terminal counterpart. It synchronously closes operation admission, aborts active
+module and replacement signals, waits for all already-admitted lifecycle operations to settle, and
+then performs best-effort disposal of current and retired generations. Concurrent and repeated calls
+share one promise and immutable report. Read-only diagnostics remain available afterwards; activation,
+replacement, mounting and updates reject with `RUNTIME_SHUTTING_DOWN`. Explicit cleanup operations
+(`dispose`, `disposeAll` and `retryRetired`) remain available after shutdown so hosts can retry
+retry-safe adapter cleanup; one-shot module/resource hooks are never repeated. Failed cleanup
+ownership remains inspectable until collected. Hooks must observe cancellation and settle: arbitrary
+JavaScript promises cannot be forcibly interrupted, so shutdown waits rather than discarding resources
+still owned by running work. Do not await `shutdown()` from inside a module lifecycle hook because
+shutdown waits for that hook to settle.

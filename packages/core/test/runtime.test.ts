@@ -1012,6 +1012,197 @@ describe('FMRRuntime lifecycle and diagnostics', () => {
     expect(runtime.getTrace(firstTraceId)).toBeUndefined();
   });
 
+  it('shuts down idempotently and rejects new lifecycle operations', async () => {
+    const { runtime } = setup();
+
+    await runtime.activate(plan(module(manifest('app.shell'))));
+
+    const firstShutdown = runtime.shutdown();
+    const secondShutdown = runtime.shutdown();
+
+    expect(secondShutdown).toBe(firstShutdown);
+    await expect(firstShutdown).resolves.toMatchObject([
+      { mountReleased: true, moduleDisposed: true, failures: [] },
+    ]);
+    expect(runtime.shutdown()).toBe(firstShutdown);
+    expect(runtime.inspect('app.shell')).toHaveLength(0);
+
+    await expect(runtime.activate(plan(module(manifest('next.module'))))).rejects.toThrowError(
+      expect.objectContaining({ code: 'RUNTIME_SHUTTING_DOWN' }),
+    );
+    await expect(runtime.update('app.shell', {})).rejects.toThrowError(
+      expect.objectContaining({ code: 'RUNTIME_SHUTTING_DOWN' }),
+    );
+
+    expect(runtime.snapshot().instances).toHaveLength(0);
+  });
+
+  it('aborts admitted loading and waits for it to settle before disposing', async () => {
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let loadSignal: AbortSignal | undefined;
+    let releaseAbort!: () => void;
+    const abortCleanup = new Promise<void>((resolve) => {
+      releaseAbort = resolve;
+    });
+    const { runtime } = setup({
+      load: (_request, signal) =>
+        new Promise<never>((_resolve, reject) => {
+          loadSignal = signal;
+          markStarted();
+          signal.addEventListener(
+            'abort',
+            () => {
+              void abortCleanup.then(() => reject(new Error('load aborted')), reject);
+            },
+            { once: true },
+          );
+        }),
+    });
+
+    const activation = runtime.activate(plan(module(manifest('app.shell'))));
+
+    await started;
+
+    const shutdown = runtime.shutdown();
+    let shutdownSettled = false;
+
+    void shutdown.then(
+      () => {
+        shutdownSettled = true;
+      },
+      () => {
+        shutdownSettled = true;
+      },
+    );
+
+    expect(loadSignal?.aborted).toBe(true);
+    await Promise.resolve();
+    expect(shutdownSettled).toBe(false);
+    releaseAbort();
+    await expect(runtime.activate(plan(module(manifest('late.module'))))).rejects.toThrowError(
+      expect.objectContaining({ code: 'RUNTIME_SHUTTING_DOWN' }),
+    );
+    await expect(activation).rejects.toThrowError(
+      expect.objectContaining({ code: 'OPERATION_CANCELLED' }),
+    );
+    await expect(shutdown).resolves.toHaveLength(0);
+    expect(runtime.inspect('app.shell')).toHaveLength(0);
+  });
+
+  it('does not start later plan modules after shutdown begins mid-activation', async () => {
+    const load = vi.fn(async (request: LoadRequest) => ({
+      manifest: request.manifest,
+      value: {},
+    }));
+    const { runtime } = setup({ load });
+    let shutdown: ReturnType<FMRRuntime['shutdown']> | undefined;
+
+    runtime.diagnostics.subscribe((event) => {
+      if (event.moduleId === 'first.module' && event.phase === 'complete') {
+        shutdown = runtime.shutdown();
+      }
+    });
+
+    await expect(
+      runtime.activate(plan(module(manifest('first.module')), module(manifest('second.module')))),
+    ).rejects.toThrowError(expect.objectContaining({ code: 'OPERATION_CANCELLED' }));
+
+    if (shutdown === undefined) {
+      throw new Error('shutdown was not requested by the diagnostics listener');
+    }
+
+    await expect(shutdown).resolves.toHaveLength(1);
+    expect(load).toHaveBeenCalledOnce();
+    expect(runtime.snapshot().instances).toHaveLength(0);
+  });
+
+  it('keeps disposeAll non-terminal while shutdown permanently closes admission', async () => {
+    const { runtime } = setup();
+
+    await runtime.activate(plan(module(manifest('first.module'))));
+    await runtime.disposeAll();
+    await expect(runtime.activate(plan(module(manifest('second.module'))))).resolves.toHaveLength(
+      1,
+    );
+    await runtime.shutdown();
+
+    await expect(runtime.activate(plan(module(manifest('third.module'))))).rejects.toThrowError(
+      expect.objectContaining({ code: 'RUNTIME_SHUTTING_DOWN' }),
+    );
+  });
+
+  it('allows retry-safe adapter cleanup after shutdown without repeating one-shot hooks', async () => {
+    const releaseMount = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('first release failed'))
+      .mockResolvedValue(undefined);
+    const dispose = vi.fn();
+    const adapter: ModuleAdapter = {
+      id: 'dom',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: false },
+      instantiate: async () => ({ initialize: () => undefined, dispose }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async () => ({ active: { value: 'mounted' } }),
+      abortMount: async () => undefined,
+      releaseMount,
+    };
+    const { runtime } = setup({ adapter });
+    const resolved = plan(module(manifest('app.shell', { adapter: 'dom' })));
+
+    await runtime.activate(resolved, {
+      mountTargets: new Map([['app.shell', { id: 'root', value: {} }]]),
+    });
+
+    const shutdown = runtime.shutdown();
+    const shutdownReports = await shutdown;
+
+    expect(shutdownReports[0]?.mountReleased).toBe(false);
+    expect(shutdownReports[0]?.moduleDisposed).toBe(false);
+    expect(runtime.inspect('app.shell')[0]?.cleanup).toMatchObject({
+      mount: 'published',
+      module: 'pending',
+      retryable: true,
+    });
+
+    const retryReport = await runtime.dispose('app.shell');
+
+    expect(retryReport).toMatchObject({
+      mountReleased: true,
+      moduleDisposed: true,
+      failures: [],
+    });
+    expect(releaseMount).toHaveBeenCalledTimes(2);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(runtime.inspect('app.shell')).toHaveLength(0);
+    expect(runtime.shutdown()).toBe(shutdown);
+  });
+
+  it('keeps diagnostics readable and retains failed cleanup ownership after shutdown', async () => {
+    const dispose = vi.fn(() => {
+      throw new Error('dispose failed');
+    });
+    const { runtime } = setup({
+      instantiate: async () => ({ initialize: () => undefined, dispose }),
+    });
+
+    await runtime.activate(plan(module(manifest('app.shell'))));
+    const reports = await runtime.shutdown();
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.moduleDisposed).toBe(false);
+    expect(runtime.inspect('app.shell')[0]).toMatchObject({
+      state: 'failed',
+      ownership: 'current',
+      cleanup: { module: 'failed' },
+    });
+    expect(runtime.snapshot().instances).toHaveLength(1);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
   it('reports missing modules and makes absent-module disposal idempotent', async () => {
     const { runtime } = setup();
 
