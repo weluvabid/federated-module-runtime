@@ -7,7 +7,7 @@ const coreRoot = join(root, 'packages', 'core');
 const sourceRoot = join(coreRoot, 'src');
 const packageJson = JSON.parse(readFileSync(join(coreRoot, 'package.json'), 'utf8'));
 const allowedPackagePrefix = '@federated-module-runtime/';
-const allowedExternalDependencies = new Set(['@dagrejs/graphlib', 'semver']);
+const allowedExternalDependencies = new Set(['@dagrejs/graphlib', 'async-mutex', 'semver']);
 const violations = [];
 
 function collectTypeScriptFiles(directory) {

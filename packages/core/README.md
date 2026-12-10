@@ -5,6 +5,8 @@ libraries provide standard algorithms:
 
 - `semver` handles SemVer precedence and range evaluation behind FMR's structured `VersionRange`.
 - `@dagrejs/graphlib` provides dependency-graph cycle detection and topological ordering.
+- `async-mutex` provides per-module asynchronous exclusion; FMR owns keyed lock lifecycle and
+  cancellation ordering without reimplementing mutex primitives.
 
 The planner retains FMR-specific single-version selection, capability-provider policy, optional
 dependency semantics, deterministic bounded backtracking, and immutable plan generation. The core
@@ -23,3 +25,42 @@ adapter-created lifecycle instance and attributes instantiation failures to the 
 
 Loaders acquire artifacts only. Adapters translate the loaded value into FMR's lifecycle contract.
 Neither integration resolves dependencies or owns runtime orchestration.
+
+## Runtime lifecycle
+
+`FMRRuntime` activates an immutable `ResolvedPlan` in dependency-first order. It serializes operations
+per module with `async-mutex`, validates dependency availability, pins active providers while
+dependents use them, and exposes explicit `mount`, `update`, `dispose`, and `disposeAll` operations.
+A different artifact cannot replace an active module through `activate`; replacement is a separate
+protocol so it cannot accidentally become an in-place mutation.
+
+Each activation receives a monotonically increasing per-module generation and an `AbortSignal`.
+Disposal aborts in-flight work before waiting for the module's serialized lifecycle slot. A fresh,
+non-aborted cleanup signal is supplied to module disposal, mount release and resource cleanup so
+teardown can finish after the module lifetime signal has been aborted. A successful adapter
+instantiation that races with cancellation is retained long enough for FMR to call its `dispose()`
+hook rather than dropping an owned instance.
+
+`ModuleResourceScope` provides child scopes and reverse-registration-order cleanup. Disposal is
+idempotent, attempts every cleanup, and reports failures without short-circuiting later cleanup.
+A failed prepared-mount abort or published-mount release retains its token/handle and failed
+instance record so adapter cleanup can be retried; dependency provider pins remain held until the
+dependent is fully disposed. Module disposal and resource cleanup are one-shot because FMR cannot
+know whether a rejected hook partially applied its side effects.
+
+`runtime.diagnostics` exposes bounded event/trace retention, immutable snapshots, per-module
+inspection and listener subscriptions. Listener exceptions are isolated from lifecycle execution.
+The event sequence is the ordering primitive; wall-clock timestamps are descriptive only.
+
+Lifecycle hooks receive the instance lifetime signal through `RuntimeContext.signal`. Loaders also
+receive it directly. Integrations and module hooks must observe abort and settle promptly; FMR cannot
+forcibly interrupt arbitrary JavaScript that ignores cancellation.
+
+Diagnostics consumers can subscribe to new events, read the bounded recent event window with
+`runtime.diagnostics.events()`, inspect current module snapshots, and retrieve retained traces.
+`RuntimeSnapshot.sequence` and each event/decision sequence provide ordering; timestamps are not
+used for ordering.
+
+`disposeAll()` is best-effort and walks instances in reverse activation order. A dependent that fails
+to dispose keeps its provider pinned; the report for that provider records the blocked disposal while
+unrelated modules are still processed.

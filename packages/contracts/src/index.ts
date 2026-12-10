@@ -194,17 +194,20 @@ export interface ResourceDisposalReport {
 }
 
 export interface InstanceDisposalFailure {
+  /** `mount-release` also covers aborting an unpublished prepared mount. */
   readonly phase: 'mount-release' | 'module-dispose';
   readonly error: RuntimeError;
 }
 
 export interface InstanceDisposalReport {
+  /** True only when no prepared token or published mount handle remains owned. */
   readonly mountReleased: boolean;
   readonly moduleDisposed: boolean;
   readonly resources: ResourceDisposalReport;
   readonly failures: readonly InstanceDisposalFailure[];
 }
 
+/** Each registered cleanup is attempted once; disposal returns the immutable failure report. */
 export interface ResourceScope {
   readonly disposed: boolean;
   add(cleanup: (context: ResourceCleanupContext) => void | Promise<void>): string;
@@ -217,6 +220,10 @@ export interface RuntimeContext {
   readonly artifact: ArtifactIdentity;
   readonly instanceId: InstanceId;
   readonly generation: Generation;
+  /**
+   * Aborted when disposal is requested. `dispose()` and adapter cleanup hooks receive a fresh
+   * cleanup context with a non-aborted signal so teardown can finish.
+   */
   readonly signal: AbortSignal;
   readonly resources: ResourceScope;
   readonly capabilities: CapabilityAccess;
@@ -253,6 +260,10 @@ export interface ModuleInstance {
   initialize(context: RuntimeContext): void | Promise<void>;
   prepare?(context: RuntimeContext): void | Promise<void>;
   update?(update: ModuleUpdate, context: RuntimeContext): void | Promise<void>;
+  /**
+   * Invoked at most once per generation with a fresh cleanup signal; failed disposal is retained
+   * in runtime diagnostics.
+   */
   dispose(context: RuntimeContext): void | Promise<void>;
 }
 
@@ -307,7 +318,9 @@ export type ModuleAdapter =
         previous: undefined,
         context: RuntimeContext,
       ): MountCommitResult | Promise<MountCommitResult>;
+      /** Must be safe to retry after rejection; FMR retains the prepared token until success. */
       abortMount(prepared: PreparedMount, context: RuntimeContext): void | Promise<void>;
+      /** Must be safe to retry after rejection; FMR retains ownership until success. */
       releaseMount(mounted: MountedHandle, context: RuntimeContext): void | Promise<void>;
     })
   | (ModuleAdapterBase & {
@@ -322,7 +335,9 @@ export type ModuleAdapter =
         previous: MountedHandle | undefined,
         context: RuntimeContext,
       ): MountCommitResult | Promise<MountCommitResult>;
+      /** Must be safe to retry after rejection; FMR retains the prepared token until success. */
       abortMount(prepared: PreparedMount, context: RuntimeContext): void | Promise<void>;
+      /** Must be safe to retry after rejection; FMR retains ownership until success. */
       releaseMount(mounted: MountedHandle, context: RuntimeContext): void | Promise<void>;
     });
 
@@ -446,6 +461,7 @@ export interface RuntimeTrace {
 /** Read-only diagnostics surface. It must never expose runtime mutation methods. */
 export interface RuntimeDiagnostics {
   subscribe(listener: (event: RuntimeEvent) => void): () => void;
+  events(): readonly RuntimeEvent[];
   snapshot(): RuntimeSnapshot;
   inspect(moduleId: ModuleId): readonly ModuleInstanceSnapshot[];
   getTrace(traceId: TraceId): RuntimeTrace | undefined;
