@@ -27,3 +27,15 @@ pnpm hooks:install
 - `@federated-module-runtime/opentelemetry` — optional OpenTelemetry API bridge for runtime events and decisions.
 - `@federated-module-runtime/dom` — optional framework-neutral browser DOM adapter with atomic root-element replacement.
 - `@federated-module-runtime/esm-loader` — optional native ECMAScript module acquisition integration.
+
+## End-to-end browser host
+
+The `examples/browser-host` application composes the native ESM loader, DOM adapter, core planner/runtime and OpenTelemetry diagnostics bridge in one real browser host. It demonstrates activation, atomic replacement and terminal shutdown without adding a framework dependency.
+
+Run the browser integration suite (which builds the host bundle and starts the static example server):
+
+```sh
+pnpm test:browser
+```
+
+See [`examples/browser-host/README.md`](examples/browser-host/README.md) to run the host manually.

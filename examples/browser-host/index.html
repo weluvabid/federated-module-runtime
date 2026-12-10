@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>FMR Browser Host</title>
+    <style>
+      :root {
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        color: #e8e8e8;
+        background: #111;
+      }
+
+      body {
+        max-width: 860px;
+        margin: 48px auto;
+        padding: 0 24px;
+      }
+
+      header,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      header {
+        justify-content: space-between;
+      }
+
+      button {
+        border: 1px solid #555;
+        border-radius: 6px;
+        padding: 9px 14px;
+        background: #242424;
+        color: inherit;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      #runtime-status {
+        color: #9bd6ad;
+      }
+
+      #module-slot {
+        min-height: 150px;
+        margin: 24px 0;
+        padding: 20px;
+        border: 1px dashed #555;
+        border-radius: 8px;
+      }
+
+      #runtime-events {
+        max-height: 320px;
+        overflow: auto;
+        padding-left: 24px;
+        color: #b9b9b9;
+        font:
+          13px/1.7 ui-monospace,
+          monospace;
+      }
+
+      .eyebrow {
+        color: #aaa;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 12px;
+      }
+
+      .module-card {
+        padding: 20px;
+        border-radius: 8px;
+        background: #202a32;
+      }
+
+      .module-card h2 {
+        margin-top: 0;
+      }
+    </style>
+    <script type="module">
+      import { start } from '/.browser-test/host.js';
+
+      start();
+    </script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <div class="eyebrow">Federated Module Runtime</div>
+        <h1>Native ESM browser host</h1>
+      </div>
+      <p id="runtime-status" role="status" aria-live="polite">Loading runtime…</p>
+    </header>
+
+    <p>
+      One host-owned runtime coordinates native ESM acquisition, DOM mounting, atomic replacement
+      and optional OpenTelemetry diagnostics.
+    </p>
+
+    <div class="controls" aria-label="Runtime controls">
+      <button id="activate" type="button">Activate catalog v1</button>
+      <button id="replace" type="button" disabled>Replace with v2</button>
+      <button id="shutdown" type="button" disabled>Shutdown runtime</button>
+    </div>
+
+    <section aria-labelledby="module-heading">
+      <h2 id="module-heading">Module mount target</h2>
+      <div id="module-slot" data-testid="module-slot"></div>
+    </section>
+
+    <section aria-labelledby="events-heading">
+      <h2 id="events-heading">Runtime lifecycle events</h2>
+      <ol id="runtime-events" data-testid="runtime-events"></ol>
+    </section>
+  </body>
+</html>

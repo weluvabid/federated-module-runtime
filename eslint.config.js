@@ -76,6 +76,12 @@ export default tseslint.config(
     },
   },
   {
+    files: ['examples/browser-host/modules/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.browser },
+    },
+  },
+  {
     files: ['**/*.ts', '**/*.mts', '**/*.cts'],
     languageOptions: {
       parserOptions: {

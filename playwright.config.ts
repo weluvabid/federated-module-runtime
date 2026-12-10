@@ -10,7 +10,14 @@ export default defineConfig({
   reporter: 'line',
   outputDir: 'test-results/browser',
   use: {
+    baseURL: 'http://127.0.0.1:4173',
     trace: 'retain-on-failure',
+  },
+  webServer: {
+    command: 'node examples/browser-host/server.mjs',
+    url: 'http://127.0.0.1:4173/examples/browser-host/index.html',
+    reuseExistingServer: !process.env['CI'],
+    timeout: 10_000,
   },
   projects: [
     {
