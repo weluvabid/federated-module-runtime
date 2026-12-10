@@ -476,6 +476,7 @@ export interface RuntimeSnapshot {
   readonly sequence: number;
   readonly capturedAt: number;
   readonly droppedEvents: number;
+  readonly droppedDecisions: number;
   readonly instances: readonly ModuleInstanceSnapshot[];
 }
 
@@ -490,7 +491,9 @@ export interface RuntimeTrace {
 /** Read-only diagnostics surface. It must never expose runtime mutation methods. */
 export interface RuntimeDiagnostics {
   subscribe(listener: (event: RuntimeEvent) => void): () => void;
+  subscribeDecisions(listener: (decision: RuntimeDecision) => void): () => void;
   events(): readonly RuntimeEvent[];
+  decisions(): readonly RuntimeDecision[];
   snapshot(): RuntimeSnapshot;
   inspect(moduleId: ModuleId): readonly ModuleInstanceSnapshot[];
   getTrace(traceId: TraceId): RuntimeTrace | undefined;

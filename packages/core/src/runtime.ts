@@ -232,9 +232,11 @@ export class FMRRuntime {
     plan: ResolvedPlan,
     options: ActivationOptions = {},
   ): Promise<readonly ModuleInstanceSnapshot[]> {
-    if (!isObject(plan) || !Array.isArray(plan.modules)) {
+    if (!isObject(plan) || !Array.isArray(plan.modules) || !Array.isArray(plan.decisions)) {
       throw runtimeError('DEPENDENCY_CONFLICT', 'runtime', 'resolved plan is invalid');
     }
+
+    this.#recordPlanDecisions(plan);
 
     for (const resolved of plan.modules) {
       for (const dependency of resolved.dependencies) {
@@ -275,9 +277,11 @@ export class FMRRuntime {
     plan: ResolvedPlan,
     options: ReadonlyMap<ModuleId, ReplacementOptions> = new Map(),
   ): Promise<readonly ModuleInstanceSnapshot[]> {
-    if (!isObject(plan) || !Array.isArray(plan.modules)) {
+    if (!isObject(plan) || !Array.isArray(plan.modules) || !Array.isArray(plan.decisions)) {
       throw runtimeError('DEPENDENCY_CONFLICT', 'runtime', 'resolved replacement plan is invalid');
     }
+
+    this.#recordPlanDecisions(plan);
 
     for (const resolved of plan.modules) {
       await this.#replaceResolved(resolved, options.get(resolved.manifest.id));
@@ -2272,6 +2276,45 @@ export class FMRRuntime {
 
   #refreshSnapshots(): void {
     this.#diagnosticsStore.setInstances(this.#snapshotInstances());
+  }
+
+  #recordPlanDecisions(plan: ResolvedPlan): void {
+    if (plan.decisions.length === 0) {
+      return;
+    }
+
+    const traceId = this.#newId();
+    const operationId = this.#newId();
+
+    this.#diagnosticsStore.beginTrace(traceId);
+
+    try {
+      for (const decision of plan.decisions) {
+        this.#diagnosticsStore.decide({
+          traceId,
+          operationId,
+          subject: decision.capabilityId
+            ? `capability:${decision.capabilityId}`
+            : `module:${decision.moduleId ?? decision.requesterId ?? 'plan'}`,
+          outcome: decision.kind === 'selected' ? 'selected' : 'omitted',
+          reason: decision.reason,
+          ...(decision.moduleId === undefined ? {} : { moduleId: decision.moduleId }),
+          ...(decision.artifactId === undefined ? {} : { artifactId: decision.artifactId }),
+          details: Object.freeze({
+            kind: decision.kind,
+            reason: decision.reason,
+            registrySnapshotId: plan.registrySnapshotId,
+            policyRevision: plan.policyRevision,
+            ...(decision.requesterId === undefined ? {} : { requesterId: decision.requesterId }),
+            ...(decision.moduleId === undefined ? {} : { moduleId: decision.moduleId }),
+            ...(decision.capabilityId === undefined ? {} : { capabilityId: decision.capabilityId }),
+            ...(decision.artifactId === undefined ? {} : { artifactId: decision.artifactId }),
+          }),
+        });
+      }
+    } finally {
+      this.#diagnosticsStore.completeTrace(traceId);
+    }
   }
 
   #emit(

@@ -58,16 +58,19 @@ retired generations, tagged with `ownership: 'retired'`, and expose their cleanu
 see outstanding mount ownership and whether adapter cleanup remains retryable. Current generations
 are tagged `ownership: 'current'` and appear first for a module.
 
-`runtime.diagnostics` exposes bounded event/trace retention, immutable snapshots, per-module
-inspection and listener subscriptions. Listener exceptions are isolated from lifecycle execution.
-The event sequence is the ordering primitive; wall-clock timestamps are descriptive only.
+`runtime.diagnostics` exposes bounded event/decision/trace retention, immutable snapshots,
+per-module inspection, and separate event and decision subscriptions. Listener exceptions are
+isolated from lifecycle execution. The sequence is the ordering primitive; wall-clock timestamps
+are descriptive only. Optional telemetry integrations can consume these read-only streams without
+entering the coordination kernel.
 
 Lifecycle hooks receive the instance lifetime signal through `RuntimeContext.signal`. Loaders also
 receive it directly. Integrations and module hooks must observe abort and settle promptly; FMR cannot
 forcibly interrupt arbitrary JavaScript that ignores cancellation.
 
-Diagnostics consumers can subscribe to new events, read the bounded recent event window with
-`runtime.diagnostics.events()`, inspect current module snapshots, and retrieve retained traces.
+Diagnostics consumers can subscribe to new events and decisions, read bounded recent windows with
+`runtime.diagnostics.events()` and `runtime.diagnostics.decisions()`, inspect current module
+snapshots, and retrieve retained traces.
 `RuntimeSnapshot.sequence` and each event/decision sequence provide ordering; timestamps are not
 used for ordering.
 

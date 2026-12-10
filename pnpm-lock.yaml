@@ -236,7 +236,21 @@ importers:
         specifier: 7.8.6
         version: 7.8.6
 
+  packages/opentelemetry:
+    dependencies:
+      '@federated-module-runtime/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@opentelemetry/api':
+        specifier: 1.9.0
+        version: 1.9.0
+
 packages:
+
+  '@opentelemetry/api@1.9.0':
+    resolution: {integrity: sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg==}
+    license: Apache-2.0
+    engines: {node: '>=8.0.0'}
 
   async-mutex@0.5.0:
     resolution: {integrity: sha512-1A94B18jkJ3DYq284ohPxoXbfTA5HsQ7/Mf4DEhcyLx3Bz27Rh59iScbB6EPiP+B+joue6YCxcMXSbFC1tZKwA==}
@@ -1599,6 +1613,8 @@ packages:
     engines: {node: '>=10'}
 
 snapshots:
+
+  '@opentelemetry/api@1.9.0': {}
 
   async-mutex@0.5.0:
     dependencies:

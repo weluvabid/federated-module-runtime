@@ -29,10 +29,13 @@ export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
   readonly #maxTraces: number;
   readonly #now: () => number;
   readonly #listeners = new Set<(event: RuntimeEvent) => void>();
+  readonly #decisionListeners = new Set<(decision: RuntimeDecision) => void>();
   readonly #events: RuntimeEvent[] = [];
+  readonly #decisions: RuntimeDecision[] = [];
   readonly #traces = new Map<string, TraceBuffer>();
   #sequence = 0;
   #droppedEvents = 0;
+  #droppedDecisions = 0;
   #instances: readonly ModuleInstanceSnapshot[] = Object.freeze([]);
 
   constructor(options: RuntimeDiagnosticsOptions) {
@@ -108,12 +111,27 @@ export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
     });
     const trace = this.#traces.get(decision.traceId);
 
+    if (this.#decisions.length === this.#maxEvents) {
+      this.#decisions.shift();
+      this.#droppedDecisions += 1;
+    }
+
+    this.#decisions.push(decision);
+
     if (trace) {
       if (trace.decisions.length === this.#maxEvents) {
         trace.decisions.shift();
       }
 
       trace.decisions.push(decision);
+    }
+
+    for (const listener of this.#decisionListeners) {
+      try {
+        listener(decision);
+      } catch {
+        // Diagnostics are observational and must never affect lifecycle work.
+      }
     }
 
     return decision;
@@ -133,8 +151,22 @@ export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
     return () => this.#listeners.delete(listener);
   }
 
+  subscribeDecisions(listener: (decision: RuntimeDecision) => void): () => void {
+    if (typeof listener !== 'function') {
+      throw new TypeError('diagnostics decision listener must be a function');
+    }
+
+    this.#decisionListeners.add(listener);
+
+    return () => this.#decisionListeners.delete(listener);
+  }
+
   events(): readonly RuntimeEvent[] {
     return Object.freeze([...this.#events]);
+  }
+
+  decisions(): readonly RuntimeDecision[] {
+    return Object.freeze([...this.#decisions]);
   }
 
   snapshot(): RuntimeSnapshot {
@@ -143,6 +175,7 @@ export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
       sequence: this.#sequence,
       capturedAt: this.#now(),
       droppedEvents: this.#droppedEvents,
+      droppedDecisions: this.#droppedDecisions,
       instances: this.#instances,
     });
   }

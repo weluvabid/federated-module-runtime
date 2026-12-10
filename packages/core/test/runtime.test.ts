@@ -118,6 +118,58 @@ function setup(
 }
 
 describe('FMRRuntime activation', () => {
+  it('publishes resolved planner decisions to bounded diagnostics', async () => {
+    const { runtime } = setup();
+    const app = manifest('app.shell');
+    const resolved = {
+      ...plan(module(app)),
+      decisions: [
+        {
+          kind: 'selected',
+          moduleId: 'app.shell',
+          artifactId: 'app.shell-artifact',
+          reason: 'ROOT_REQUEST',
+        },
+        {
+          kind: 'omitted-optional',
+          requesterId: 'app.shell',
+          moduleId: 'missing.optional',
+          reason: 'OPTIONAL_DEPENDENCY_UNAVAILABLE',
+        },
+      ],
+    } satisfies ResolvedPlan;
+
+    await runtime.activate(resolved);
+
+    const decisions = runtime.diagnostics.decisions();
+
+    expect(decisions).toMatchObject([
+      {
+        subject: 'module:app.shell',
+        outcome: 'selected',
+        reason: 'ROOT_REQUEST',
+      },
+      {
+        subject: 'module:missing.optional',
+        outcome: 'omitted',
+        reason: 'OPTIONAL_DEPENDENCY_UNAVAILABLE',
+      },
+      {
+        subject: 'module:app.shell',
+        outcome: 'selected',
+        reason: 'resolved plan activation completed',
+      },
+    ]);
+
+    const planTraceId = decisions[0]?.traceId;
+
+    expect(planTraceId).toBeDefined();
+
+    if (planTraceId !== undefined) {
+      expect(runtime.getTrace(planTraceId)?.complete).toBe(true);
+    }
+  });
+
   it('activates modules in dependency-first order and exposes immutable snapshots', async () => {
     const initialized: string[] = [];
     const { runtime } = setup({
