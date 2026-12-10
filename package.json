@@ -1,0 +1,35 @@
+{
+  "name": "federated-module-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workspace for Federated Module Runtime",
+  "packageManager": "pnpm@12.27.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --recursive --if-present build",
+    "check": "pnpm test && pnpm typecheck && pnpm lint && pnpm format:check",
+    "clean": "pnpm --recursive --if-present clean",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "hooks:install": "sh ./scripts/install-hooks.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.35.0",
+    "@types/node": "^24.3.0",
+    "eslint": "^9.35.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.4.0",
+    "prettier": "^3.6.2",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.44.0",
+    "vitest": "^3.2.4"
+  },
+  "type": "module"
+}

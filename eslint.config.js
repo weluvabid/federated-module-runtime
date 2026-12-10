@@ -16,13 +16,7 @@ const paddingLineBetweenStatements = [
 
 export default tseslint.config(
   {
-    ignores: [
-      '**/node_modules/**',
-      '**/coverage/**',
-      '**/dist/**',
-      '**/build/**',
-      '**/target/**',
-    ],
+    ignores: ['**/node_modules/**', '**/coverage/**', '**/dist/**', '**/build/**', '**/target/**'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
@@ -60,6 +54,12 @@ export default tseslint.config(
       'prefer-template': 'error',
       quotes: ['error', 'single', { avoidEscape: true }],
       semi: ['error', 'always'],
+    },
+  },
+  {
+    files: ['**/examples/recovery-demo/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.browser },
     },
   },
   {
