@@ -2,12 +2,22 @@ import type { SemanticVersion, VersionRange } from '@federated-module-runtime/co
 import semver from 'semver';
 import { FMRRuntimeError } from './errors.js';
 
-function invalidVersion(message: string): never {
-  throw new FMRRuntimeError({ code: 'INVALID_VERSION', origin: 'registry', message });
+function invalidVersion(message: string, cause?: unknown): never {
+  throw new FMRRuntimeError({
+    code: 'INVALID_VERSION',
+    origin: 'registry',
+    message,
+    ...(cause === undefined ? {} : { cause }),
+  });
 }
 
-function invalidRange(message: string): never {
-  throw new FMRRuntimeError({ code: 'INVALID_VERSION_RANGE', origin: 'registry', message });
+function invalidRange(message: string, cause?: unknown): never {
+  throw new FMRRuntimeError({
+    code: 'INVALID_VERSION_RANGE',
+    origin: 'registry',
+    message,
+    ...(cause === undefined ? {} : { cause }),
+  });
 }
 
 function toPlainRecord(
@@ -25,6 +35,8 @@ function toPlainRecord(
     fail(`${label} must be a plain object`);
   }
 
+  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== 'string') {
       fail(`${label} must not contain symbol properties`);
@@ -35,9 +47,82 @@ function toPlainRecord(
     if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
       fail(`${label}.${key} must be an enumerable data property`);
     }
+
+    snapshot[key] = descriptor.value;
   }
 
-  return value as Record<string, unknown>;
+  return snapshot;
+}
+
+function arrayItems(
+  value: unknown,
+  label: string,
+  fail: (message: string) => never,
+): readonly unknown[] {
+  if (!Array.isArray(value)) {
+    fail(`${label} must be an array`);
+  }
+
+  if (Object.getPrototypeOf(value) !== Array.prototype) {
+    fail(`${label} must be a standard array`);
+  }
+
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+
+  if (!lengthDescriptor || !('value' in lengthDescriptor)) {
+    fail(`${label} has an invalid length`);
+  }
+
+  const length = lengthDescriptor.value as number;
+  const items: unknown[] = [];
+
+  for (const key of Reflect.ownKeys(value)) {
+    if (key === 'length') {
+      continue;
+    }
+
+    if (typeof key !== 'string' || !/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= length) {
+      fail(`${label} contains a non-index array property`);
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+    if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+      fail(`${label}[${key}] must be an enumerable data property`);
+    }
+  }
+
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+
+    if (!descriptor) {
+      fail(`${label} contains a sparse entry at index ${index}`);
+    }
+
+    if (!descriptor.enumerable || !('value' in descriptor)) {
+      fail(`${label}[${index}] must be an enumerable data property`);
+    }
+
+    items.push(descriptor.value);
+  }
+
+  return items;
+}
+
+function rethrowValidationFailure(
+  error: unknown,
+  code: 'INVALID_VERSION' | 'INVALID_VERSION_RANGE',
+  fallback: string,
+): never {
+  if (error instanceof FMRRuntimeError) {
+    throw error;
+  }
+
+  if (code === 'INVALID_VERSION') {
+    invalidVersion(fallback, error);
+  }
+
+  invalidRange(fallback, error);
 }
 
 export function versionToString(version: SemanticVersion): string {
@@ -50,6 +135,18 @@ export function validateSemanticVersion(
   value: unknown,
   label = 'version',
 ): asserts value is SemanticVersion {
+  try {
+    validateSemanticVersionUnsafe(value, label);
+  } catch (error) {
+    rethrowValidationFailure(error, 'INVALID_VERSION', `${label} could not be inspected safely`);
+  }
+}
+
+function validateSemanticVersionUnsafe(value: unknown, label: string): void {
+  normalizeSemanticVersion(value, label);
+}
+
+function normalizeSemanticVersion(value: unknown, label: string): SemanticVersion {
   const version = toPlainRecord(value, label, invalidVersion);
 
   for (const key of Object.keys(version)) {
@@ -64,17 +161,14 @@ export function validateSemanticVersion(
     }
   }
 
-  if (version['prerelease'] !== undefined) {
-    if (!Array.isArray(version['prerelease'])) {
-      invalidVersion(`${label}.prerelease must be an array`);
-    }
+  const prerelease =
+    version['prerelease'] === undefined
+      ? undefined
+      : arrayItems(version['prerelease'], `${label}.prerelease`, invalidVersion);
 
-    for (let index = 0; index < version['prerelease'].length; index += 1) {
-      if (!Object.hasOwn(version['prerelease'], index)) {
-        invalidVersion(`${label}.prerelease contains a sparse entry at index ${index}`);
-      }
-
-      const identifier: unknown = version['prerelease'][index];
+  if (prerelease !== undefined) {
+    for (let index = 0; index < prerelease.length; index += 1) {
+      const identifier = prerelease[index];
 
       if (typeof identifier === 'number') {
         if (!Number.isSafeInteger(identifier) || identifier < 0) {
@@ -90,15 +184,36 @@ export function validateSemanticVersion(
     }
   }
 
-  if (semver.valid(versionToString(value as SemanticVersion), { loose: false }) === null) {
+  const normalized: SemanticVersion = {
+    major: version['major'] as number,
+    minor: version['minor'] as number,
+    patch: version['patch'] as number,
+    ...(prerelease === undefined ? {} : { prerelease: prerelease as readonly (string | number)[] }),
+  };
+
+  if (semver.valid(versionToString(normalized), { loose: false }) === null) {
     invalidVersion(`${label} is not a valid semantic version`);
   }
+
+  return normalized;
 }
 
 export function validateVersionRange(
   value: unknown,
   label = 'version range',
 ): asserts value is VersionRange {
+  try {
+    validateVersionRangeUnsafe(value, label);
+  } catch (error) {
+    rethrowValidationFailure(
+      error,
+      'INVALID_VERSION_RANGE',
+      `${label} could not be inspected safely`,
+    );
+  }
+}
+
+function validateVersionRangeUnsafe(value: unknown, label: string): void {
   const range = toPlainRecord(value, label, invalidRange);
 
   assertAllowedKeys(range, ['lower', 'upper', 'excluded', 'includePrerelease'], label);
@@ -107,26 +222,17 @@ export function validateVersionRange(
     invalidRange(`${label} must specify at least one range constraint or prerelease policy`);
   }
 
-  if (range['lower'] !== undefined) {
-    validateBound(range['lower'], `${label}.lower`);
-  }
-
-  if (range['upper'] !== undefined) {
-    validateBound(range['upper'], `${label}.upper`);
-  }
+  const lower =
+    range['lower'] === undefined ? undefined : validateBound(range['lower'], `${label}.lower`);
+  const upper =
+    range['upper'] === undefined ? undefined : validateBound(range['upper'], `${label}.upper`);
 
   if (range['excluded'] !== undefined) {
-    if (!Array.isArray(range['excluded'])) {
-      invalidRange(`${label}.excluded must be an array`);
-    }
+    const excluded = arrayItems(range['excluded'], `${label}.excluded`, invalidRange);
 
-    for (let index = 0; index < range['excluded'].length; index += 1) {
-      if (!Object.hasOwn(range['excluded'], index)) {
-        invalidRange(`${label}.excluded contains a sparse entry at index ${index}`);
-      }
-
+    for (let index = 0; index < excluded.length; index += 1) {
       try {
-        validateSemanticVersion(range['excluded'][index], `${label}.excluded[${index}]`);
+        normalizeSemanticVersion(excluded[index], `${label}.excluded[${index}]`);
       } catch (error) {
         invalidRange(
           error instanceof Error ? error.message : `${label}.excluded[${index}] is invalid`,
@@ -139,9 +245,7 @@ export function validateVersionRange(
     invalidRange(`${label}.includePrerelease must be a boolean`);
   }
 
-  if (range['lower'] !== undefined && range['upper'] !== undefined) {
-    const lower = range['lower'] as { version: SemanticVersion; inclusive: boolean };
-    const upper = range['upper'] as { version: SemanticVersion; inclusive: boolean };
+  if (lower !== undefined && upper !== undefined) {
     const comparison = compareVersions(lower.version, upper.version);
 
     if (comparison > 0 || (comparison === 0 && (!lower.inclusive || !upper.inclusive))) {
@@ -162,13 +266,18 @@ function assertAllowedKeys(
   }
 }
 
-function validateBound(value: unknown, label: string): void {
+function validateBound(
+  value: unknown,
+  label: string,
+): { readonly version: SemanticVersion; readonly inclusive: boolean } {
   const bound = toPlainRecord(value, label, invalidRange);
 
   assertAllowedKeys(bound, ['version', 'inclusive'], label);
 
+  let version: SemanticVersion;
+
   try {
-    validateSemanticVersion(bound['version'], `${label}.version`);
+    version = normalizeSemanticVersion(bound['version'], `${label}.version`);
   } catch (error) {
     invalidRange(error instanceof Error ? error.message : `${label}.version is invalid`);
   }
@@ -176,6 +285,8 @@ function validateBound(value: unknown, label: string): void {
   if (typeof bound['inclusive'] !== 'boolean') {
     invalidRange(`${label}.inclusive must be a boolean`);
   }
+
+  return { version, inclusive: bound['inclusive'] };
 }
 
 /** Delegates SemVer precedence to node-semver after validating FMR's structured value. */
