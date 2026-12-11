@@ -219,6 +219,129 @@ function compareList(label, actual, expected) {
   }
 }
 
+function getProperty(object, name) {
+  return object.properties.find(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      ((ts.isIdentifier(property.name) && property.name.text === name) ||
+        (ts.isStringLiteralLike(property.name) && property.name.text === name)),
+  );
+}
+
+function readStringArray(expression) {
+  if (!ts.isArrayLiteralExpression(expression)) {
+    return undefined;
+  }
+
+  const values = [];
+
+  for (const element of expression.elements) {
+    if (!ts.isStringLiteralLike(element)) {
+      return undefined;
+    }
+
+    values.push(element.text);
+  }
+
+  return values;
+}
+
+function verifyBuildConfig(directory, packageJson) {
+  const configPath = resolve(root, 'packages', directory, 'tsup.config.ts');
+  const source = ts.sys.readFile(configPath);
+
+  if (source === undefined) {
+    violations.push(`packages/${directory}/tsup.config.ts: build configuration is missing`);
+
+    return;
+  }
+
+  const sourceFile = ts.createSourceFile(
+    configPath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+
+  if (sourceFile.parseDiagnostics.length > 0) {
+    violations.push(`packages/${directory}/tsup.config.ts: build configuration has syntax errors`);
+
+    return;
+  }
+
+  const calls = [];
+
+  function visit(node) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'defineConfig'
+    ) {
+      calls.push(node);
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+
+  if (calls.length !== 1 || !ts.isObjectLiteralExpression(calls[0]?.arguments[0])) {
+    violations.push(
+      `packages/${directory}/tsup.config.ts: expected one statically verifiable defineConfig object`,
+    );
+
+    return;
+  }
+
+  const config = calls[0].arguments[0];
+  const expectedArrays = {
+    entry: ['src/index.ts'],
+    format: ['esm', 'cjs'],
+  };
+
+  for (const [name, expected] of Object.entries(expectedArrays)) {
+    const property = getProperty(config, name);
+    const actual = property && readStringArray(property.initializer);
+
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      violations.push(
+        `packages/${directory}/tsup.config.ts: '${name}' must be [${expected.join(', ')}]`,
+      );
+    }
+  }
+
+  for (const [name, expected] of Object.entries({ dts: true, splitting: false, outDir: 'dist' })) {
+    const property = getProperty(config, name);
+    const actual = property?.initializer;
+    const matches =
+      (typeof expected === 'boolean' &&
+        actual?.kind === (expected ? ts.SyntaxKind.TrueKeyword : ts.SyntaxKind.FalseKeyword)) ||
+      (typeof expected === 'string' &&
+        actual !== undefined &&
+        ts.isStringLiteralLike(actual) &&
+        actual.text === expected);
+
+    if (!matches) {
+      violations.push(
+        `packages/${directory}/tsup.config.ts: '${name}' must be ${JSON.stringify(expected)}`,
+      );
+    }
+  }
+
+  const externalProperty = getProperty(config, 'external');
+  const external = externalProperty ? readStringArray(externalProperty.initializer) : [];
+  const requiredExternal = Object.keys(packageJson.dependencies ?? {}).filter((name) =>
+    name.startsWith('@federated-module-runtime/'),
+  );
+
+  if (external === undefined || requiredExternal.some((name) => !external.includes(name))) {
+    violations.push(
+      `packages/${directory}/tsup.config.ts: workspace runtime dependencies must remain external`,
+    );
+  }
+}
+
 const configPath = resolve(root, 'tsconfig.json');
 const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
 
@@ -269,6 +392,8 @@ if (configFile.error) {
     if (packageJson.scripts?.build !== 'tsup --config tsup.config.ts') {
       violations.push(`packages/${directory}/package.json: build script must use tsup.config.ts`);
     }
+
+    verifyBuildConfig(directory, packageJson);
 
     if (!entryFile) {
       violations.push(`packages/${directory}/src/index.ts: public source entry point is missing`);
