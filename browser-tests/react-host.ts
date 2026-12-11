@@ -1,4 +1,7 @@
 import { createElement, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import type {
   ModuleManifest,
   ModuleRequest,
@@ -142,7 +145,27 @@ export function start(document: Document = window.document): void {
 
   const adapters = new ModuleAdapterRegistry();
 
-  adapters.register(createReactModuleAdapter());
+  adapters.register(
+    createReactModuleAdapter<ReactNode>({
+      runtime: {
+        createRoot(container) {
+          const root = createRoot(container);
+
+          return {
+            render(children: ReactNode) {
+              root.render(children);
+            },
+            unmount() {
+              root.unmount();
+            },
+          };
+        },
+        flushSync<T>(callback: () => T): T {
+          return flushSync(callback);
+        },
+      },
+    }),
+  );
 
   const runtime = new FMRRuntime({
     runtimeId: 'react-browser-host',

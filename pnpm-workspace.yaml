@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - browser-tests/fixtures/independent/*
 
 allowBuilds:
   esbuild: true

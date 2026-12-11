@@ -8,27 +8,48 @@ import type {
   PreparedMount,
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
-import type { ReactNode } from 'react';
-import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
 
-export interface ReactModuleInstance extends ModuleInstance {
+export interface ReactModuleInstance<TNode = unknown> extends ModuleInstance {
   /** Returns the React tree for this module generation. Must be synchronous and render-pure. */
-  render(context: RuntimeContext): ReactNode;
+  render(context: RuntimeContext): TNode;
 }
 
-export type ReactModuleFactory = (
-  context: RuntimeContext,
-) => ReactModuleInstance | Promise<ReactModuleInstance>;
+export interface ReactDOMRoot<TNode = unknown> {
+  render(children: TNode): void;
+  unmount(): void;
+}
 
-export interface ReactModuleNamespace {
-  readonly createFMRModule: ReactModuleFactory;
+/**
+ * The renderer runtime must come from the same application dependency graph as the module's
+ * React imports. This keeps React and React DOM paired without imposing a host-wide singleton.
+ */
+export interface ReactDOMRuntime<TNode = unknown> {
+  createRoot(container: Element): ReactDOMRoot<TNode>;
+  flushSync<T>(callback: () => T): T;
+}
+
+export interface ReactModuleAdapterOptions<TNode = unknown> {
+  /** Distinguishes adapters backed by different independently bundled React runtimes. */
+  readonly id?: string;
+  readonly runtime: ReactDOMRuntime<TNode>;
+}
+
+export type ReactModuleFactory<TNode = unknown> = (
+  context: RuntimeContext,
+) => ReactModuleInstance<TNode> | Promise<ReactModuleInstance<TNode>>;
+
+export interface ReactModuleNamespace<TNode = unknown> {
+  readonly createFMRModule: ReactModuleFactory<TNode>;
+}
+
+interface ReactRootHandle {
+  unmount(): void;
 }
 
 interface ReactMountRecord {
   readonly target: Element;
   readonly container: HTMLDivElement;
-  readonly root: Root;
+  readonly root: ReactRootHandle;
   unmounted: boolean;
   state: 'prepared' | 'mounted' | 'retired' | 'aborted' | 'released';
 }
@@ -99,9 +120,28 @@ function unmount(record: ReactMountRecord): void {
  * The loaded namespace must export `createFMRModule(context)`. Its instance implements the
  * ordinary FMR lifecycle contract and returns a React tree from `render(context)`.
  */
-export function createReactModuleAdapter(): ModuleAdapter {
+export function createReactModuleAdapter<TNode = unknown>(
+  options: ReactModuleAdapterOptions<TNode>,
+): ModuleAdapter {
+  if (
+    !isObject(options) ||
+    !isObject(options.runtime) ||
+    typeof options.runtime['createRoot'] !== 'function' ||
+    typeof options.runtime['flushSync'] !== 'function'
+  ) {
+    throw new TypeError('React adapter requires a matching React DOM runtime');
+  }
+
+  const id = options.id ?? 'react-dom';
+
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new TypeError('React adapter id must be a non-empty string');
+  }
+
+  const renderer = options.runtime;
+
   return {
-    id: 'react-dom',
+    id,
     contractVersion: 1,
     capabilities: Object.freeze({ mount: true, atomicReplacement: true }),
 
@@ -116,7 +156,10 @@ export function createReactModuleAdapter(): ModuleAdapter {
         throw new TypeError('React module must export createFMRModule(context)');
       }
 
-      const instance: unknown = await (factory as ReactModuleFactory).call(loaded.value, context);
+      const instance: unknown = await (factory as ReactModuleFactory<TNode>).call(
+        loaded.value,
+        context,
+      );
 
       if (
         !isObject(instance) ||
@@ -129,7 +172,7 @@ export function createReactModuleAdapter(): ModuleAdapter {
         );
       }
 
-      return instance as unknown as ReactModuleInstance;
+      return instance as unknown as ReactModuleInstance<TNode>;
     },
 
     async prepareMount(
@@ -152,11 +195,11 @@ export function createReactModuleAdapter(): ModuleAdapter {
       const container = target.value.ownerDocument.createElement('div');
 
       container.dataset['fmrReactRoot'] = '';
-      const root = createRoot(container);
+      const root = renderer.createRoot(container);
 
       try {
-        flushSync(() => {
-          root.render((instance as ReactModuleInstance).render(context));
+        renderer.flushSync(() => {
+          root.render((instance as ReactModuleInstance<TNode>).render(context));
         });
       } catch (error) {
         try {

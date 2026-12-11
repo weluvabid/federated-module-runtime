@@ -22,13 +22,25 @@ const manifest: ModuleManifest = {
 
 const context = { moduleId: manifest.id } as RuntimeContext;
 
+function createAdapter(id = 'react-dom') {
+  return createReactModuleAdapter({
+    id,
+    runtime: {
+      createRoot: () => ({ render() {}, unmount() {} }),
+      flushSync<T>(callback: () => T): T {
+        return callback();
+      },
+    },
+  });
+}
+
 function loaded(value: unknown): LoadedModule {
   return { manifest, value };
 }
 
 describe('React DOM adapter', () => {
   it('exposes atomic mount capabilities and instantiates the module lifecycle', async () => {
-    const adapter = createReactModuleAdapter();
+    const adapter = createAdapter();
     const instance: ReactModuleInstance = {
       initialize: vi.fn(),
       dispose: vi.fn(),
@@ -44,8 +56,13 @@ describe('React DOM adapter', () => {
     expect(factory).toHaveBeenCalledWith(context);
   });
 
+  it('supports distinct adapter identities for independently owned React runtimes', () => {
+    expect(createAdapter('react-dom-18').id).toBe('react-dom-18');
+    expect(createAdapter('react-dom-19').id).toBe('react-dom-19');
+  });
+
   it('rejects namespaces without the module factory', async () => {
-    const adapter = createReactModuleAdapter();
+    const adapter = createAdapter();
 
     await expect(adapter.instantiate(loaded({}), context)).rejects.toThrow(
       'must export createFMRModule',
@@ -56,7 +73,7 @@ describe('React DOM adapter', () => {
   });
 
   it('rejects factories that do not return the complete lifecycle contract', async () => {
-    const adapter = createReactModuleAdapter();
+    const adapter = createAdapter();
 
     await expect(
       adapter.instantiate(

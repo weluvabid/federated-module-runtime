@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FMR independent application ownership</title>
+    <script type="module">
+      import '/.browser-test/independent-host.js';
+    </script>
+  </head>
+  <body>
+    <h1>Independent application ownership</h1>
+    <p id="runtime-status" role="status" aria-live="polite">Loading independent artifacts…</p>
+    <button id="activate" type="button" disabled>Activate all applications</button>
+    <button id="shutdown" type="button" disabled>Shutdown all applications</button>
+    <main>
+      <section>
+        <h2>React application A</h2>
+        <div id="react18-slot" data-testid="react18-slot"></div>
+      </section>
+      <section>
+        <h2>React application B</h2>
+        <div id="react19-slot" data-testid="react19-slot"></div>
+      </section>
+      <section>
+        <h2>Svelte application C</h2>
+        <div id="svelte5-slot" data-testid="svelte5-slot"></div>
+      </section>
+    </main>
+  </body>
+</html>

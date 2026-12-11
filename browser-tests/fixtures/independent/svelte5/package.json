@@ -1,0 +1,8 @@
+{
+  "name": "@fmr-test/svelte5-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "svelte": "5.60.2"
+  }
+}

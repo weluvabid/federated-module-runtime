@@ -191,7 +191,14 @@ const packageContracts = {
   react: {
     name: '@federated-module-runtime/react',
     values: ['createReactModuleAdapter'],
-    types: ['ReactModuleFactory', 'ReactModuleInstance', 'ReactModuleNamespace'],
+    types: [
+      'ReactDOMRoot',
+      'ReactDOMRuntime',
+      'ReactModuleAdapterOptions',
+      'ReactModuleFactory',
+      'ReactModuleInstance',
+      'ReactModuleNamespace',
+    ],
   },
   vue: {
     name: '@federated-module-runtime/vue',
