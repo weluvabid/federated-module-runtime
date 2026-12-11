@@ -34,6 +34,42 @@ const workspacePackages = new Map([
     },
   ],
   [
+    '@federated-module-runtime/react',
+    {
+      directory: 'react',
+      dependencies: ['@federated-module-runtime/contracts'],
+      peerDependencies: ['react', 'react-dom'],
+      internalDevDependencies: [],
+    },
+  ],
+  [
+    '@federated-module-runtime/vue',
+    {
+      directory: 'vue',
+      dependencies: ['@federated-module-runtime/contracts'],
+      peerDependencies: ['vue'],
+      internalDevDependencies: [],
+    },
+  ],
+  [
+    '@federated-module-runtime/svelte',
+    {
+      directory: 'svelte',
+      dependencies: ['@federated-module-runtime/contracts'],
+      peerDependencies: ['svelte'],
+      internalDevDependencies: [],
+    },
+  ],
+  [
+    '@federated-module-runtime/ember',
+    {
+      directory: 'ember',
+      dependencies: ['@federated-module-runtime/contracts'],
+      peerDependencies: ['ember-source'],
+      internalDevDependencies: [],
+    },
+  ],
+  [
     '@federated-module-runtime/esm-loader',
     {
       directory: 'esm-loader',
@@ -109,7 +145,7 @@ function inspectSpecifier(specifier, file, node, sourceFile, packageName, source
 
   const importedPackage = getPackageName(specifier);
   const policy = workspacePackages.get(packageName);
-  const allowedDependencies = new Set(policy.dependencies);
+  const allowedDependencies = new Set([...policy.dependencies, ...(policy.peerDependencies ?? [])]);
 
   if (!allowedDependencies.has(importedPackage)) {
     report(file, node, sourceFile, `imports forbidden or undeclared module '${specifier}'`);
@@ -140,6 +176,17 @@ for (const [packageName, policy] of workspacePackages) {
     violations.push(
       `packages/${policy.directory}/package.json runtime dependencies must be exactly: ${expectedDependencies.join(', ') || '(none)'}`,
     );
+  }
+
+  if (policy.peerDependencies !== undefined) {
+    const peerDependencies = Object.keys(packageJson.peerDependencies ?? {}).sort();
+    const expectedPeerDependencies = [...policy.peerDependencies].sort();
+
+    if (JSON.stringify(peerDependencies) !== JSON.stringify(expectedPeerDependencies)) {
+      violations.push(
+        `packages/${policy.directory}/package.json peer dependencies must be exactly: ${expectedPeerDependencies.join(', ') || '(none)'}`,
+      );
+    }
   }
 
   const internalDevDependencies = Object.keys(packageJson.devDependencies ?? {})

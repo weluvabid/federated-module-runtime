@@ -190,6 +190,7 @@ const packageContracts = {
   },
   react: {
     name: '@federated-module-runtime/react',
+    resolveReExports: true,
     values: ['createReactModuleAdapter'],
     types: [
       'ReactDOMRoot',
@@ -202,6 +203,7 @@ const packageContracts = {
   },
   vue: {
     name: '@federated-module-runtime/vue',
+    resolveReExports: true,
     values: ['createVueModuleAdapter'],
     types: [
       'VueModuleAdapterOptions',
@@ -212,6 +214,7 @@ const packageContracts = {
   },
   svelte: {
     name: '@federated-module-runtime/svelte',
+    resolveReExports: true,
     values: ['createSvelteModuleAdapter'],
     types: [
       'SvelteComponentDefinition',
@@ -223,6 +226,7 @@ const packageContracts = {
   },
   ember: {
     name: '@federated-module-runtime/ember',
+    resolveReExports: true,
     values: ['createEmberModuleAdapter'],
     types: [
       'EmberApplication',
@@ -466,11 +470,25 @@ if (configFile.error) {
     const typeExports = [];
 
     for (const exported of exports) {
-      if (exported.flags & ts.SymbolFlags.Value) {
+      const isNamedReExport = entryFile.statements.some(
+        (statement) =>
+          ts.isExportDeclaration(statement) &&
+          statement.exportClause !== undefined &&
+          ts.isNamedExports(statement.exportClause) &&
+          statement.exportClause.elements.some(
+            (specifier) => specifier.name.text === exported.getName(),
+          ),
+      );
+      const declaration =
+        exported.flags & ts.SymbolFlags.Alias && contract.resolveReExports && isNamedReExport
+          ? checker.getAliasedSymbol(exported)
+          : exported;
+
+      if (declaration.flags & ts.SymbolFlags.Value) {
         valueExports.push(exported.getName());
       }
 
-      if (exported.flags & ts.SymbolFlags.Type) {
+      if (declaration.flags & ts.SymbolFlags.Type) {
         typeExports.push(exported.getName());
       }
     }
