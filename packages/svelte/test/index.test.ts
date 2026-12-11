@@ -9,7 +9,9 @@ import {
   createSvelteModuleAdapter,
   type SvelteComponentDefinition,
   type SvelteModuleInstance,
+  type SvelteModuleAdapterOptions,
 } from '../src/index.js';
+import { assertAtomicMountAdapter, createFakeMountTarget } from '../../../test/fake-dom.js';
 
 const manifest: ModuleManifest = {
   manifestVersion: 1,
@@ -88,5 +90,62 @@ describe('Svelte DOM adapter', () => {
     await expect(
       adapter.instantiate(loaded({ createFMRModule: () => null }), context),
     ).rejects.toThrow('getComponent(context)');
+  });
+
+  it('unmounts a component when the synchronous flush fails after mounting', async () => {
+    const flushError = new Error('flush failed');
+    const componentInstance = {};
+    const runtime = {
+      mount: vi.fn(() => componentInstance),
+      unmount: vi.fn().mockResolvedValue(undefined),
+      flushSync: vi.fn(() => {
+        throw flushError;
+      }),
+    } as unknown as SvelteModuleAdapterOptions['runtime'];
+    const adapter = createSvelteModuleAdapter({ runtime });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: SvelteModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getComponent: vi.fn(() => component),
+    };
+
+    await expect(adapter.prepareMount(instance, target, context)).rejects.toBe(flushError);
+    expect(runtime.mount).toHaveBeenCalledOnce();
+    expect(runtime.unmount).toHaveBeenCalledOnce();
+  });
+
+  it('deduplicates concurrent abort cleanup and allows retry after unmount rejects', async () => {
+    const unmountError = new Error('unmount failed');
+    const runtime = {
+      mount: vi.fn(() => ({})),
+      unmount: vi.fn().mockRejectedValueOnce(unmountError).mockResolvedValue(undefined),
+      flushSync: vi.fn(),
+    } as unknown as SvelteModuleAdapterOptions['runtime'];
+    const adapter = createSvelteModuleAdapter({ runtime });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: SvelteModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getComponent: vi.fn(() => component),
+    };
+    const prepared = await adapter.prepareMount(instance, target, context);
+    const firstAttempt = adapter.abortMount(prepared, context);
+    const concurrentAttempt = adapter.abortMount(prepared, context);
+
+    const results = await Promise.allSettled([firstAttempt, concurrentAttempt]);
+
+    expect(results).toEqual([
+      { status: 'rejected', reason: unmountError },
+      { status: 'rejected', reason: unmountError },
+    ]);
+    expect(runtime.unmount).toHaveBeenCalledOnce();
+
+    await adapter.abortMount(prepared, context);
+    expect(runtime.unmount).toHaveBeenCalledTimes(2);
   });
 });

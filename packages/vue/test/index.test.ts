@@ -7,6 +7,7 @@ import type {
 import * as VueRuntime from 'vue';
 import type { Component } from 'vue';
 import { createVueModuleAdapter, type VueModuleInstance } from '../src/index.js';
+import { assertAtomicMountAdapter, createFakeMountTarget } from '../../../test/fake-dom.js';
 
 const manifest: ModuleManifest = {
   manifestVersion: 1,
@@ -85,5 +86,55 @@ describe('Vue DOM adapter', () => {
     await expect(
       adapter.instantiate(loaded({ createFMRModule: () => null }), context),
     ).rejects.toThrow('getRootComponent(context)');
+  });
+
+  it('unmounts a partially mounted app when Vue mount throws', async () => {
+    const mountError = new Error('mount failed');
+    const app = {
+      mount: vi.fn(() => {
+        throw mountError;
+      }),
+      unmount: vi.fn(),
+    };
+    const adapter = createVueModuleAdapter({
+      runtime: { createApp: vi.fn(() => app) } as unknown as typeof VueRuntime,
+    });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: VueModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getRootComponent: vi.fn(() => component),
+    };
+
+    await expect(adapter.prepareMount(instance, target, context)).rejects.toBe(mountError);
+    expect(app.mount).toHaveBeenCalledOnce();
+    expect(app.unmount).toHaveBeenCalledOnce();
+  });
+
+  it('retains prepared-app ownership when abort cleanup fails and permits retry', async () => {
+    const app = {
+      mount: vi.fn(),
+      unmount: vi.fn().mockImplementationOnce(() => {
+        throw new Error('unmount failed');
+      }),
+    };
+    const adapter = createVueModuleAdapter({
+      runtime: { createApp: vi.fn(() => app) } as unknown as typeof VueRuntime,
+    });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: VueModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getRootComponent: vi.fn(() => component),
+    };
+    const prepared = await adapter.prepareMount(instance, target, context);
+
+    expect(() => adapter.abortMount(prepared, context)).toThrow('unmount failed');
+    expect(() => adapter.abortMount(prepared, context)).not.toThrow();
+    expect(app.unmount).toHaveBeenCalledTimes(2);
   });
 });

@@ -5,6 +5,7 @@ import type {
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
 import { createReactModuleAdapter, type ReactModuleInstance } from '../src/index.js';
+import { assertAtomicMountAdapter, createFakeMountTarget } from '../../../test/fake-dom.js';
 
 const manifest: ModuleManifest = {
   manifestVersion: 1,
@@ -84,5 +85,65 @@ describe('React DOM adapter', () => {
     await expect(
       adapter.instantiate(loaded({ createFMRModule: () => null }), context),
     ).rejects.toThrow('with render(context)');
+  });
+
+  it('unmounts a detached root when synchronous rendering fails', async () => {
+    const renderError = new Error('render failed');
+    const root = {
+      render: vi.fn(() => {
+        throw renderError;
+      }),
+      unmount: vi.fn(),
+    };
+    const adapter = createReactModuleAdapter({
+      runtime: {
+        createRoot: vi.fn(() => root),
+        flushSync<T>(callback: () => T): T {
+          return callback();
+        },
+      },
+    });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: ReactModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      render: vi.fn(() => null),
+    };
+
+    await expect(adapter.prepareMount(instance, target, context)).rejects.toBe(renderError);
+    expect(root.render).toHaveBeenCalledOnce();
+    expect(root.unmount).toHaveBeenCalledOnce();
+  });
+
+  it('retains prepared-root ownership when abort cleanup fails and permits retry', async () => {
+    const root = {
+      render: vi.fn(),
+      unmount: vi.fn().mockImplementationOnce(() => {
+        throw new Error('unmount failed');
+      }),
+    };
+    const adapter = createReactModuleAdapter({
+      runtime: {
+        createRoot: vi.fn(() => root),
+        flushSync<T>(callback: () => T): T {
+          return callback();
+        },
+      },
+    });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: ReactModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      render: vi.fn(() => null),
+    };
+    const prepared = await adapter.prepareMount(instance, target, context);
+
+    expect(() => adapter.abortMount(prepared, context)).toThrow('unmount failed');
+    expect(() => adapter.abortMount(prepared, context)).not.toThrow();
+    expect(root.unmount).toHaveBeenCalledTimes(2);
   });
 });

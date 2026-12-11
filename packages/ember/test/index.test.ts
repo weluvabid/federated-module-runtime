@@ -5,6 +5,7 @@ import type {
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
 import { createEmberModuleAdapter, type EmberModuleInstance } from '../src/index.js';
+import { assertAtomicMountAdapter, createFakeMountTarget } from '../../../test/fake-dom.js';
 
 const manifest: ModuleManifest = {
   manifestVersion: 1,
@@ -89,5 +90,57 @@ describe('Ember DOM adapter', () => {
     await expect(
       adapter.instantiate(loaded({ createFMRModule: () => null }), context),
     ).rejects.toThrow('with getApplication(context)');
+  });
+
+  it('destroys the Ember application when visit rejects during preparation', async () => {
+    const visitError = new Error('boot failed');
+    const application = {
+      destroy: vi.fn(),
+      visit: vi.fn().mockRejectedValue(visitError),
+    };
+    const adapter = createEmberModuleAdapter({ run: (callback) => callback() });
+
+    assertAtomicMountAdapter(adapter);
+    const { target } = createFakeMountTarget();
+    const instance: EmberModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getApplication: vi.fn(() => application),
+    };
+
+    await expect(adapter.prepareMount(instance, target, context)).rejects.toBe(visitError);
+    expect(application.visit).toHaveBeenCalledOnce();
+    expect(application.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('retries only the unfinished Ember destruction step after cleanup fails', async () => {
+    const cleanupError = new Error('application destroy failed');
+    const applicationInstance = { destroy: vi.fn() };
+    const application = {
+      destroy: vi.fn().mockImplementationOnce(() => {
+        throw cleanupError;
+      }),
+      visit: vi.fn().mockResolvedValue(applicationInstance),
+    };
+    const adapter = createEmberModuleAdapter({ run: (callback) => callback() });
+
+    assertAtomicMountAdapter(adapter);
+    const { target, element } = createFakeMountTarget();
+    const instance: EmberModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getApplication: vi.fn(() => application),
+    };
+    const prepared = await adapter.prepareMount(instance, target, context);
+    const mounted = (await adapter.commitMount(prepared, undefined, context)).active;
+
+    await expect(adapter.releaseMount(mounted, context)).rejects.toBe(cleanupError);
+    expect(applicationInstance.destroy).toHaveBeenCalledOnce();
+    expect(application.destroy).toHaveBeenCalledOnce();
+
+    await adapter.releaseMount(mounted, context);
+    expect(applicationInstance.destroy).toHaveBeenCalledOnce();
+    expect(application.destroy).toHaveBeenCalledTimes(2);
+    expect(element.children).toHaveLength(0);
   });
 });
