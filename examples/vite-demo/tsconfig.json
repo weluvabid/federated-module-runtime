@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["vite/client", "node"],
+    "noEmit": true,
+    "paths": {
+      "@federated-module-runtime/contracts": ["packages/contracts/src/index.ts"],
+      "@federated-module-runtime/core": ["packages/core/src/index.ts"],
+      "@federated-module-runtime/react": ["packages/react/src/index.ts"],
+      "@federated-module-runtime/vue": ["packages/vue/src/index.ts"],
+      "@federated-module-runtime/svelte": ["packages/svelte/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "vite.config.ts"]
+}

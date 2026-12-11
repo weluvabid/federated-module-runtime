@@ -94,21 +94,28 @@ FMR is useful when independently developed frontend modules need a shared integr
 - **Independent module releases:** a host stages a new artifact and publishes its generation without
   replacing the entire application.
 
-## Try the browser host
+## Try the golden-path demo
 
-The runnable example combines the core, native ESM loader, DOM adapter and OpenTelemetry bridge. It
-activates catalog release 1, replaces it with release 2, displays runtime events and shuts down the
-runtime.
+The interactive demo runs three independently authored modules—React, Vue and Svelte—inside one
+host-owned FMR runtime. Activate all three, replace the active React generation without disturbing
+the other modules, then shut down the runtime and inspect the lifecycle stream.
+
+**[Open the live demo](https://weluvabid.github.io/federated-module-runtime/)**
+
+Run it locally from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build
-pnpm exec tsup --config browser-tests/host.tsup.config.ts
-node examples/browser-host/server.mjs
+pnpm dev
 ```
 
-Open [http://127.0.0.1:4173/examples/browser-host/](http://127.0.0.1:4173/examples/browser-host/).
-The [browser host guide](examples/browser-host/README.md) explains the setup and runtime flow.
+The [golden-path demo guide](examples/vite-demo/README.md) explains the host composition, module
+artifacts, replacement sequence and GitHub Pages deployment.
+
+### Native ESM host example
+
+The focused [browser host example](examples/browser-host/README.md) demonstrates native ESM loading,
+the DOM adapter, atomic replacement and OpenTelemetry diagnostics without a framework runtime.
 
 ## Packages
 

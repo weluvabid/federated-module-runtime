@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101010" />
+    <meta
+      name="description"
+      content="A live demonstration of Federated Module Runtime coordinating independently developed
+        React, Vue and Svelte modules."
+    />
+    <title>FMR — Golden Path</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="site-header">
+        <a class="wordmark" href="./" aria-label="Federated Module Runtime home">FMR</a>
+        <span class="header-caption">GOLDEN PATH / 01</span>
+        <a class="source-link" href="https://github.com/weluvabid/federated-module-runtime">
+          Source <span aria-hidden="true">↗</span>
+        </a>
+      </header>
+
+      <main>
+        <section class="intro">
+          <p class="eyebrow">ONE HOST. THREE FRAMEWORKS. ONE RUNTIME.</p>
+          <h1>Teams build independently.<br /><span>FMR coordinates the whole.</span></h1>
+          <p class="intro-copy">
+            Three independently authored modules, each using its own framework adapter, run inside
+            one host-owned runtime. Activate them, replace a live generation, then shut everything
+            down through one lifecycle.
+          </p>
+        </section>
+
+        <section class="runtime-panel" aria-labelledby="runtime-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">HOST APPLICATION</p>
+              <h2 id="runtime-title">Runtime control</h2>
+            </div>
+            <p id="runtime-status" class="status" role="status" aria-live="polite">
+              Ready to activate
+            </p>
+          </div>
+          <div class="runtime-controls">
+            <button id="activate" class="button button-primary" type="button">
+              Activate all modules
+            </button>
+            <button id="replace" class="button" type="button" disabled>
+              Replace React with v2
+            </button>
+            <button id="shutdown" class="button button-quiet" type="button" disabled>
+              Shutdown
+            </button>
+          </div>
+          <div class="runtime-meta">
+            <span>Runtime <strong>fmr-golden-path</strong></span>
+            <span>Loader <strong>vite-esm-chunks</strong></span>
+            <span>Policy <strong>golden-path-v1</strong></span>
+          </div>
+        </section>
+
+        <section class="modules-section" aria-labelledby="modules-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">INDEPENDENT MODULES</p>
+              <h2 id="modules-title">One application surface</h2>
+            </div>
+            <span class="section-note">Each module owns its UI and local state</span>
+          </div>
+
+          <div class="module-grid">
+            <article class="module-card">
+              <div class="module-card-heading">
+                <div>
+                  <span class="framework-label">01 / REACT</span>
+                  <h3>Catalog</h3>
+                </div>
+                <span class="module-version" id="react-version">v1 · inactive</span>
+              </div>
+              <div
+                id="react-target"
+                class="module-target"
+                role="group"
+                aria-label="React module mount target"
+              >
+                <p class="target-placeholder">Waiting for activation</p>
+              </div>
+            </article>
+
+            <article class="module-card">
+              <div class="module-card-heading">
+                <div>
+                  <span class="framework-label">02 / VUE</span>
+                  <h3>Activity</h3>
+                </div>
+                <span class="module-version">Vue 3</span>
+              </div>
+              <div
+                id="vue-target"
+                class="module-target"
+                role="group"
+                aria-label="Vue module mount target"
+              >
+                <p class="target-placeholder">Waiting for activation</p>
+              </div>
+            </article>
+
+            <article class="module-card">
+              <div class="module-card-heading">
+                <div>
+                  <span class="framework-label">03 / SVELTE</span>
+                  <h3>Insights</h3>
+                </div>
+                <span class="module-version">Svelte 5</span>
+              </div>
+              <div
+                id="svelte-target"
+                class="module-target"
+                role="group"
+                aria-label="Svelte module mount target"
+              >
+                <p class="target-placeholder">Waiting for activation</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="events-section" aria-labelledby="events-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">OBSERVABILITY</p>
+              <h2 id="events-title">Lifecycle stream</h2>
+            </div>
+            <span id="event-count" class="section-note">0 events</span>
+          </div>
+          <ol id="runtime-events" class="event-list" aria-live="polite">
+            <li class="event-empty">Runtime events will appear here.</li>
+          </ol>
+        </section>
+
+        <section class="architecture-note">
+          <p class="eyebrow">WHAT YOU ARE SEEING</p>
+          <p>
+            The host owns manifests, resolution policy, loader and adapter registrations, mount
+            targets and runtime lifecycle. React, Vue and Svelte modules keep their own framework
+            applications. FMR coordinates activation, generation replacement and shutdown.
+          </p>
+          <a
+            href="https://github.com/weluvabid/federated-module-runtime/blob/main/docs/architecture.md"
+          >
+            Read the architecture <span aria-hidden="true">↗</span>
+          </a>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <span>FEDERATED MODULE RUNTIME</span>
+        <span>OPEN SOURCE · MIT</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

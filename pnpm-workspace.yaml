@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - browser-tests/fixtures/independent/*
+  - examples/vite-demo
 
 allowBuilds:
   esbuild: true
