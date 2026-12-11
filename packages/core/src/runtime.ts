@@ -33,6 +33,7 @@ import { RuntimeCapabilityManager } from './runtime-capabilities.js';
 import { RuntimeActivationPolicy } from './runtime-activation-policy.js';
 import { RuntimeActivationContextFactory } from './runtime-activation-context.js';
 import { RuntimeReplacementPolicy } from './runtime-replacement-policy.js';
+import { RuntimeReplacementCommitter } from './runtime-replacement-commit.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 
 export interface FMRRuntimeOptions {
@@ -149,6 +150,7 @@ export class FMRRuntime {
   readonly #activationContextFactory: RuntimeActivationContextFactory;
   readonly #activationExecutor: RuntimeActivationExecutor;
   readonly #replacementPolicy: RuntimeReplacementPolicy;
+  readonly #replacementCommitter: RuntimeReplacementCommitter;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
   readonly #retiredInstances = new Map<ModuleId, RuntimeInstanceRecord[]>();
@@ -227,6 +229,35 @@ export class FMRRuntime {
       monotonicNow: this.#monotonicNow,
       setState: (record, next) => this.#setState(record, next),
       emit: (...args) => this.#emit(...args),
+    });
+    this.#replacementCommitter = new RuntimeReplacementCommitter({
+      createId: () => this.#newId(),
+      publish: (moduleId, replacement, controller, generation) => {
+        this.#instances.set(moduleId, replacement);
+        this.#controllers.set(moduleId, controller);
+        this.#generations.set(moduleId, generation);
+      },
+      acquireProviderPins: (owner, providers) =>
+        this.#capabilityManager.acquireProviderPins(owner, providers),
+      releaseProviderPins: (owner, providers) =>
+        this.#capabilityManager.releaseProviderPins(owner, providers),
+      failRecord: (record) => this.#failRecord(record),
+      lifecycle: this.#recordLifecycle,
+      getRetired: (moduleId) => this.#retiredInstances.get(moduleId),
+      setRetired: (moduleId, records) => this.#retiredInstances.set(moduleId, records),
+      emit: (traceId, operationId, moduleId, record, phase, outcome, error, durationMs) =>
+        this.#emit(
+          traceId,
+          operationId,
+          moduleId,
+          record,
+          'replace',
+          phase,
+          outcome,
+          error,
+          durationMs,
+        ),
+      monotonicNow: this.#monotonicNow,
     });
   }
 
@@ -1415,67 +1446,18 @@ export class FMRRuntime {
           committed = true;
         }
 
-        // Publication is the linearization point: before this line the previous generation owns
-        // the module ID; after it, all new operations observe the replacement generation.
-        previous.controller.abort('module generation replaced');
-        this.#instances.set(moduleId, record);
-        this.#controllers.set(moduleId, controller);
-        this.#generations.set(moduleId, generation);
-        this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
-        this.#capabilityManager.releaseProviderPins(moduleId, previous.providerIds);
-        this.#capabilityManager.acquireProviderPins(moduleId, integrations.providerIds);
-
-        // Keep the old generation's providers pinned until its own cleanup has completed.
-        const retiredPin = `__fmr_retired_${this.#newId()}`;
-
-        this.#capabilityManager.acquireProviderPins(retiredPin, previous.providerIds);
-
-        // The atomic adapter handoff has retired the old handle. The old record keeps ownership
-        // until releaseMount succeeds, then module and resource cleanup can proceed.
-        this.#failRecord(previous);
-        const oldClean = await this.#recordLifecycle.cleanupFailedActivation(
-          previous,
-          traceId,
-          operationId,
-        );
-
-        if (oldClean) {
-          this.#capabilityManager.releaseProviderPins(retiredPin, previous.providerIds);
-        } else {
-          previous.pinOwnerId = retiredPin;
-          const retired = this.#retiredInstances.get(moduleId) ?? [];
-
-          retired.push(previous);
-          this.#retiredInstances.set(moduleId, retired);
-        }
-
-        const retirementError =
-          previous.mountReleaseFailure?.error ??
-          previous.moduleDisposeFailure?.error ??
-          previous.resourceReport?.failures[0]?.error;
-
-        this.#emit(
-          traceId,
-          operationId,
+        await this.#replacementCommitter.commit({
           moduleId,
           previous,
-          'replace',
-          'retire',
-          oldClean ? 'success' : 'failure',
-          retirementError,
-        );
-
-        this.#emit(
+          replacement: record,
+          controller,
+          generation,
+          stagingPin,
+          providerIds: integrations.providerIds,
           traceId,
           operationId,
-          moduleId,
-          record,
-          'replace',
-          'complete',
-          'success',
-          undefined,
-          this.#monotonicNow() - startedAt,
-        );
+          startedAt,
+        });
       } catch (cause) {
         if (!committed) {
           if (record) {
