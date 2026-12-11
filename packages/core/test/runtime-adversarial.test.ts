@@ -553,6 +553,94 @@ describe('FMRRuntime adversarial validation', () => {
     ]);
   });
 
+  it('keeps provider ownership pinned by a retired dependent until its cleanup completes', async () => {
+    const oldHandle = { value: 'dependent-old' };
+    const newHandle = { value: 'dependent-new' };
+    const disposed: string[] = [];
+    const releaseMount = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        throw new Error('retired dependent mount release failed');
+      })
+      .mockImplementation(async () => undefined);
+    const adapter: ModuleAdapter = {
+      id: 'retired-dependent',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) =>
+        previous === undefined ? { active: oldHandle } : { active: newHandle, retired: previous },
+      abortMount: async () => undefined,
+      releaseMount,
+    };
+    const { runtime } = setup({
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+      adapter,
+    });
+    const provider = manifest('retirement.provider');
+    const dependent = {
+      ...manifest('retirement.dependent', 'dependent-v1'),
+      adapter: { id: 'retired-dependent' },
+    };
+    const replacement = {
+      ...dependent,
+      artifact: { ...dependent.artifact, id: 'dependent-v2' },
+    };
+    const dependency = [{ kind: 'module', moduleId: provider.id }] as const;
+    const target = { id: 'root', value: {} };
+
+    await runtime.activate(plan(resolvedModule(provider), resolvedModule(dependent, dependency)), {
+      mountTargets: new Map([[dependent.id, target]]),
+    });
+    await runtime.replace(plan(resolvedModule(replacement, dependency)));
+
+    expect(runtime.inspect(dependent.id)).toMatchObject([
+      { artifactId: 'dependent-v2', ownership: 'current', state: 'mounted' },
+      { artifactId: 'dependent-v1', ownership: 'retired', state: 'failed' },
+    ]);
+
+    await expect(runtime.dispose(dependent.id)).resolves.toMatchObject({
+      moduleDisposed: true,
+      failures: [],
+    });
+    await expect(runtime.dispose(provider.id)).rejects.toMatchObject({
+      code: 'INVALID_TRANSITION',
+    });
+    expect(disposed).not.toContain('retirement.provider');
+
+    await expect(runtime.retryRetired(dependent.id)).resolves.toMatchObject([
+      { mountReleased: true, moduleDisposed: true, failures: [] },
+    ]);
+    await expect(runtime.dispose(provider.id)).resolves.toMatchObject({
+      moduleDisposed: true,
+      failures: [],
+    });
+
+    expect(releaseMount.mock.calls.map(([handle]) => handle)).toEqual([
+      oldHandle,
+      newHandle,
+      oldHandle,
+    ]);
+    expect(disposed.sort()).toEqual([
+      'dependent-v1',
+      'dependent-v2',
+      'retirement.provider-artifact',
+    ]);
+    expect(runtime.inspect(dependent.id)).toHaveLength(0);
+    expect(runtime.inspect(provider.id)).toHaveLength(0);
+  });
+
   it('serializes concurrent retired-generation retries without duplicate cleanup', async () => {
     const retryReleaseStarted = deferred<void>();
     const finishRetryRelease = deferred<void>();
