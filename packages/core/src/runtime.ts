@@ -35,6 +35,7 @@ import { RuntimeReplacementCommitter } from './runtime-replacement-commit.js';
 import { RuntimeGenerationRetirement } from './runtime-generation-retirement.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 import { RuntimeConcurrencyCoordinator } from './runtime-concurrency.js';
+import { RuntimeInstanceStore } from './runtime-instance-store.js';
 
 export interface FMRRuntimeOptions {
   readonly runtimeId: string;
@@ -148,12 +149,7 @@ export class FMRRuntime {
   readonly #replacementCommitter: RuntimeReplacementCommitter;
   readonly #generationRetirement: RuntimeGenerationRetirement;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
-  readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
-  readonly #retiredInstances = new Map<ModuleId, RuntimeInstanceRecord[]>();
-  readonly #generations = new Map<ModuleId, number>();
-  readonly #controllers = new Map<ModuleId, AbortController>();
-  readonly #replacementControllers = new Map<ModuleId, AbortController>();
-  readonly #disposeRequested = new Set<ModuleId>();
+  readonly #records = new RuntimeInstanceStore();
   readonly #concurrency: RuntimeConcurrencyCoordinator;
   readonly #idFactory: () => string;
   readonly #now: () => number;
@@ -190,8 +186,8 @@ export class FMRRuntime {
     this.#capabilityManager = new RuntimeCapabilityManager({
       loaders: options.loaders,
       adapters: options.adapters,
-      getInstance: (moduleId) => this.#instances.get(moduleId),
-      isDisposeRequested: (moduleId) => this.#disposeRequested.has(moduleId),
+      getInstance: (moduleId) => this.#records.getActive(moduleId),
+      isDisposeRequested: (moduleId) => this.#records.isDisposalRequested(moduleId),
       createError: (code, message, moduleId) => runtimeError(code, 'runtime', message, moduleId),
     });
     this.#idFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
@@ -235,23 +231,17 @@ export class FMRRuntime {
         this.#capabilityManager.releaseProviderPins(owner, providers),
       failRecord: (record) => this.#failRecord(record),
       lifecycle: this.#recordLifecycle,
-      getRetired: (moduleId) => this.#retiredInstances.get(moduleId),
-      setRetired: (moduleId, records) => {
-        if (records === undefined) {
-          this.#retiredInstances.delete(moduleId);
-        } else {
-          this.#retiredInstances.set(moduleId, records);
-        }
-      },
+      getRetired: (moduleId) => this.#records.getRetired(moduleId),
+      setRetired: (moduleId, records) => this.#records.setRetired(moduleId, records),
       emitRetirement: (traceId, operationId, moduleId, record, outcome, error) =>
         this.#emit(traceId, operationId, moduleId, record, 'replace', 'retire', outcome, error),
     });
     this.#replacementCommitter = new RuntimeReplacementCommitter({
       retirement: this.#generationRetirement,
       publish: (moduleId, replacement, controller, generation) => {
-        this.#instances.set(moduleId, replacement);
-        this.#controllers.set(moduleId, controller);
-        this.#generations.set(moduleId, generation);
+        this.#records.setActive(moduleId, replacement);
+        this.#records.setController(moduleId, controller);
+        this.#records.setGeneration(moduleId, generation);
       },
       acquireProviderPins: (owner, providers) =>
         this.#capabilityManager.acquireProviderPins(owner, providers),
@@ -308,7 +298,7 @@ export class FMRRuntime {
             : dependency.provider.kind === 'module'
               ? dependency.provider.moduleId
               : undefined;
-        const provider = providerId === undefined ? undefined : this.#instances.get(providerId);
+        const provider = providerId === undefined ? undefined : this.#records.getActive(providerId);
 
         if (
           providerId !== undefined &&
@@ -382,7 +372,7 @@ export class FMRRuntime {
 
   async #retryRetired(moduleId: ModuleId): Promise<readonly InstanceDisposalReport[]> {
     return this.#withModuleLock(moduleId, async () => {
-      const retired = this.#retiredInstances.get(moduleId) ?? [];
+      const retired = this.#records.getRetired(moduleId) ?? [];
 
       if (retired.length === 0) {
         return Object.freeze([]);
@@ -414,7 +404,7 @@ export class FMRRuntime {
 
   async #mount(moduleId: ModuleId, target: MountTarget): Promise<ModuleInstanceSnapshot> {
     return this.#withModuleLock(moduleId, async () => {
-      if (this.#disposeRequested.has(moduleId)) {
+      if (this.#records.isDisposalRequested(moduleId)) {
         throw runtimeError(
           'OPERATION_CANCELLED',
           'runtime',
@@ -499,7 +489,7 @@ export class FMRRuntime {
 
   async #update(moduleId: ModuleId, update: ModuleUpdate): Promise<ModuleInstanceSnapshot> {
     return this.#withModuleLock(moduleId, async () => {
-      if (this.#disposeRequested.has(moduleId)) {
+      if (this.#records.isDisposalRequested(moduleId)) {
         throw runtimeError(
           'OPERATION_CANCELLED',
           'runtime',
@@ -634,15 +624,15 @@ export class FMRRuntime {
       );
     }
 
-    this.#disposeRequested.add(moduleId);
-    this.#controllers.get(moduleId)?.abort('module disposal requested');
-    this.#replacementControllers.get(moduleId)?.abort('module disposal requested');
+    this.#records.requestDisposal(moduleId);
+    this.#records.getController(moduleId)?.abort('module disposal requested');
+    this.#records.getReplacementController(moduleId)?.abort('module disposal requested');
 
     return this.#withModuleLock(moduleId, async () => {
-      const record = this.#instances.get(moduleId);
+      const record = this.#records.getActive(moduleId);
 
       if (!record) {
-        this.#disposeRequested.delete(moduleId);
+        this.#records.clearDisposalRequest(moduleId);
 
         return Object.freeze({
           mountReleased: true,
@@ -664,17 +654,15 @@ export class FMRRuntime {
 
       if (failures.length === 0) {
         this.#setState(record, 'disposed');
-        this.#instances.delete(moduleId);
+        this.#records.deleteActive(moduleId);
         this.#capabilityManager.releaseProviderPins(moduleId, record.providerIds);
 
-        if (this.#controllers.get(moduleId) === record.controller) {
-          this.#controllers.delete(moduleId);
-        }
+        this.#records.deleteControllerIfCurrent(moduleId, record.controller);
       } else {
         this.#setState(record, 'failed');
       }
 
-      this.#disposeRequested.delete(moduleId);
+      this.#records.clearDisposalRequest(moduleId);
       this.#refreshSnapshots();
       const outcome = failures.length === 0 ? 'success' : 'failure';
 
@@ -710,7 +698,7 @@ export class FMRRuntime {
 
   async #disposeAll(): Promise<readonly InstanceDisposalReport[]> {
     const moduleIds = [
-      ...new Set([...this.#instances.keys(), ...this.#retiredInstances.keys()]),
+      ...new Set([...this.#records.activeKeys(), ...this.#records.retiredKeys()]),
     ].reverse();
     const reports: InstanceDisposalReport[] = [];
 
@@ -718,7 +706,7 @@ export class FMRRuntime {
       try {
         reports.push(await this.#dispose(moduleId));
       } catch (cause) {
-        const record = this.#instances.get(moduleId);
+        const record = this.#records.getActive(moduleId);
         const error =
           cause instanceof FMRRuntimeError
             ? cause.toRuntimeError()
@@ -760,11 +748,11 @@ export class FMRRuntime {
 
     this.#concurrency.beginShutdown();
 
-    for (const controller of this.#controllers.values()) {
+    for (const controller of this.#records.controllers()) {
       controller.abort('runtime shutdown requested');
     }
 
-    for (const controller of this.#replacementControllers.values()) {
+    for (const controller of this.#records.replacementControllers()) {
       controller.abort('runtime shutdown requested');
     }
 
@@ -812,7 +800,7 @@ export class FMRRuntime {
         );
       }
 
-      if (this.#disposeRequested.has(moduleId)) {
+      if (this.#records.isDisposalRequested(moduleId)) {
         throw runtimeError(
           'OPERATION_CANCELLED',
           'runtime',
@@ -821,7 +809,7 @@ export class FMRRuntime {
         );
       }
 
-      const active = this.#instances.get(moduleId);
+      const active = this.#records.getActive(moduleId);
 
       if (active) {
         if (
@@ -866,12 +854,10 @@ export class FMRRuntime {
       const traceId = this.#newId();
       const operationId = this.#newId();
       const startedAt = this.#monotonicNow();
-      const generation = (this.#generations.get(moduleId) ?? 0) + 1;
-
-      this.#generations.set(moduleId, generation);
+      const generation = this.#records.nextGeneration(moduleId);
       const controller = new AbortController();
 
-      this.#controllers.set(moduleId, controller);
+      this.#records.setController(moduleId, controller);
       this.#diagnosticsStore.beginTrace(traceId);
       this.#emit(
         traceId,
@@ -907,7 +893,7 @@ export class FMRRuntime {
           operationId,
           onRecordCreated: (created) => {
             record = created;
-            this.#instances.set(moduleId, created);
+            this.#records.setActive(moduleId, created);
           },
         });
 
@@ -974,17 +960,15 @@ export class FMRRuntime {
             operationId,
           );
 
-          if (cleanupComplete && this.#instances.get(moduleId) === record) {
-            this.#instances.delete(moduleId);
+          if (cleanupComplete && this.#records.getActive(moduleId) === record) {
+            this.#records.deleteActive(moduleId);
           }
         }
 
         if (cleanupComplete) {
           this.#capabilityManager.releaseProviderPins(moduleId, integrationsProviderIds);
 
-          if (this.#controllers.get(moduleId) === controller) {
-            this.#controllers.delete(moduleId);
-          }
+          this.#records.deleteControllerIfCurrent(moduleId, controller);
         }
 
         this.#emit(
@@ -1024,7 +1008,7 @@ export class FMRRuntime {
         );
       }
 
-      if (this.#disposeRequested.has(moduleId)) {
+      if (this.#records.isDisposalRequested(moduleId)) {
         throw runtimeError(
           'OPERATION_CANCELLED',
           'runtime',
@@ -1055,7 +1039,7 @@ export class FMRRuntime {
 
       this.#replacementPolicy.validateOwnership(
         moduleId,
-        this.#retiredInstances.get(moduleId)?.length ?? 0,
+        this.#records.getRetired(moduleId)?.length ?? 0,
         this.#capabilityManager.getDependents(moduleId),
       );
 
@@ -1068,16 +1052,14 @@ export class FMRRuntime {
       const traceId = this.#newId();
       const operationId = this.#newId();
       const startedAt = this.#monotonicNow();
-      const generation = (this.#generations.get(moduleId) ?? previous.generation) + 1;
-
-      this.#generations.set(moduleId, generation);
+      const generation = this.#records.nextGeneration(moduleId, previous.generation);
       const controller = new AbortController();
       const stagingPin = `__fmr_replacement_${this.#newId()}`;
       let record: RuntimeInstanceRecord | undefined;
       let committed = false;
       let phase = 'load';
 
-      this.#replacementControllers.set(moduleId, controller);
+      this.#records.setReplacementController(moduleId, controller);
       this.#diagnosticsStore.beginTrace(traceId);
       this.#emit(
         traceId,
@@ -1273,7 +1255,7 @@ export class FMRRuntime {
           );
         }
 
-        if (this.#disposeRequested.has(moduleId) || controller.signal.aborted) {
+        if (this.#records.isDisposalRequested(moduleId) || controller.signal.aborted) {
           throw runtimeError(
             'OPERATION_CANCELLED',
             'runtime',
@@ -1405,7 +1387,7 @@ export class FMRRuntime {
             controller.abort('replacement staging failed');
             this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
           }
-        } else if (record && this.#instances.get(moduleId) !== record) {
+        } else if (record && this.#records.getActive(moduleId) !== record) {
           // A commit call returned but violated its result contract (or publication failed).
           // Ownership is uncertain, so retain the staged record/token and its provider pins for
           // explicit cleanup rather than pretending the previous mount can be restored.
@@ -1442,9 +1424,7 @@ export class FMRRuntime {
         );
         throw error;
       } finally {
-        if (this.#replacementControllers.get(moduleId) === controller) {
-          this.#replacementControllers.delete(moduleId);
-        }
+        this.#records.deleteReplacementControllerIfCurrent(moduleId, controller);
 
         this.#diagnosticsStore.completeTrace(traceId);
         this.#refreshSnapshots();
@@ -1453,7 +1433,7 @@ export class FMRRuntime {
   }
 
   #requireInstance(moduleId: ModuleId): RuntimeInstanceRecord {
-    const record = this.#instances.get(moduleId);
+    const record = this.#records.getActive(moduleId);
 
     if (!record) {
       throw runtimeError(
@@ -1543,10 +1523,10 @@ export class FMRRuntime {
   }
 
   #snapshotInstances(): readonly ModuleInstanceSnapshot[] {
-    const current = [...this.#instances.values()].map((record) =>
+    const current = [...this.#records.activeValues()].map((record) =>
       this.#snapshotRecord(record, 'current'),
     );
-    const retired = [...this.#retiredInstances.values()].flatMap((records) =>
+    const retired = [...this.#records.retiredValues()].flatMap((records) =>
       records.map((record) => this.#snapshotRecord(record, 'retired')),
     );
 
