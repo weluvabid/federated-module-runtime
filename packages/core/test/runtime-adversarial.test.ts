@@ -553,6 +553,72 @@ describe('FMRRuntime adversarial validation', () => {
     ]);
   });
 
+  it('serializes concurrent retired-generation retries without duplicate cleanup', async () => {
+    const retryReleaseStarted = deferred<void>();
+    const finishRetryRelease = deferred<void>();
+    const oldHandle = { value: 'dependent-v1' };
+    const newHandle = { value: 'dependent-v2' };
+    const releaseMount = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('initial retired mount release failure'))
+      .mockImplementationOnce(async () => {
+        retryReleaseStarted.resolve();
+        await finishRetryRelease.promise;
+      });
+    const disposed: string[] = [];
+    const adapter: ModuleAdapter = {
+      id: 'retry-concurrency',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.id);
+        },
+      }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) =>
+        previous === undefined ? { active: oldHandle } : { active: newHandle, retired: previous },
+      abortMount: async () => undefined,
+      releaseMount,
+    };
+    const { runtime } = setup({ adapter });
+    const first = manifest('retry.dependent', 'dependent-v1');
+    const second = { ...first, artifact: { ...first.artifact, id: 'dependent-v2' } };
+    const target = { id: 'root', value: {} };
+
+    await runtime.activate(
+      plan(resolvedModule({ ...first, adapter: { id: 'retry-concurrency' } })),
+      { mountTargets: new Map([['retry.dependent', target]]) },
+    );
+    await runtime.replace(
+      plan(resolvedModule({ ...second, adapter: { id: 'retry-concurrency' } })),
+    );
+
+    expect(releaseMount).toHaveBeenCalledOnce();
+    expect(runtime.inspect('retry.dependent')).toMatchObject([
+      { artifactId: 'dependent-v2', ownership: 'current', state: 'mounted' },
+      { artifactId: 'dependent-v1', ownership: 'retired', state: 'failed' },
+    ]);
+
+    const firstRetry = runtime.retryRetired('retry.dependent');
+
+    await retryReleaseStarted.promise;
+    const secondRetry = runtime.retryRetired('retry.dependent');
+
+    expect(releaseMount).toHaveBeenCalledTimes(2);
+    expect(disposed).not.toContain('retry.dependent');
+
+    finishRetryRelease.resolve();
+    await expect(firstRetry).resolves.toMatchObject([
+      { mountReleased: true, moduleDisposed: true, failures: [] },
+    ]);
+    await expect(secondRetry).resolves.toHaveLength(0);
+
+    expect(releaseMount).toHaveBeenCalledTimes(2);
+    expect(disposed).toEqual(['retry.dependent']);
+  });
+
   it('retains a retired generation after one-shot module disposal fails', async () => {
     const resourceCleanup = vi.fn();
     const dispose = vi
