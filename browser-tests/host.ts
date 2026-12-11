@@ -81,7 +81,11 @@ export function start(document: Document = window.document): BrowserHost {
           throw new Error(`browser host does not recognize artifact '${artifactId}'`);
         }
 
-        return new URL(`./modules/${artifactId}.js`, document.baseURI);
+        // Exercise both native URL resolution and the browser's import-map resolution path.
+        // The first artifact intentionally uses a bare specifier mapped by the host document.
+        return artifactId === 'catalog-v1'
+          ? `fmr-catalog/${artifactId}.js`
+          : new URL(`./modules/${artifactId}.js`, document.baseURI);
       },
     }),
   );
