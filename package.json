@@ -20,7 +20,7 @@
     "typecheck": "tsc --noEmit",
     "hooks:install": "sh ./scripts/install-hooks.sh",
     "check:architecture": "node ./scripts/check-core-boundary.mjs",
-    "test:browser": "pnpm exec tsup --config browser-tests/tsup.config.ts && pnpm exec tsup --config browser-tests/host.tsup.config.ts && pnpm exec tsup --config browser-tests/module-federation-host.tsup.config.ts && pnpm exec tsup --config browser-tests/react-host.tsup.config.ts && pnpm exec tsup --config browser-tests/vue-host.tsup.config.ts && pnpm exec tsup --config browser-tests/svelte-host.tsup.config.ts && pnpm exec tsup --config browser-tests/ember-host.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-host.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-react18.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-react19.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-svelte5.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-vue34.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-vue35.tsup.config.ts && pnpm exec tsup --config browser-tests/fixtures/independent/svelte50/tsup.config.ts && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack.config.mjs && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack-host.config.mjs && pnpm exec playwright test --config playwright.config.ts",
+    "test:browser": "pnpm exec tsup --config browser-tests/tsup.config.ts && pnpm exec tsup --config browser-tests/host.tsup.config.ts && pnpm exec tsup --config browser-tests/module-federation-host.tsup.config.ts && pnpm exec tsup --config browser-tests/react-host.tsup.config.ts && pnpm exec tsup --config browser-tests/vue-host.tsup.config.ts && pnpm exec tsup --config browser-tests/svelte-host.tsup.config.ts && pnpm exec tsup --config browser-tests/ember-host.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-host.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-react18.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-react19.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-svelte5.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-vue34.tsup.config.ts && pnpm exec tsup --config browser-tests/independent-vue35.tsup.config.ts && node browser-tests/fixtures/independent/svelte50/build.mjs && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack.config.mjs && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack-host.config.mjs && pnpm exec playwright test --config playwright.config.ts",
     "check:api": "node ./scripts/check-public-api.mjs"
   },
   "devDependencies": {
@@ -30,6 +30,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@types/semver": "7.8.0",
+    "esbuild": "0.27.7",
     "eslint": "^9.35.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^16.4.0",
