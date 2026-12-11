@@ -1,6 +1,5 @@
 import { Mutex } from 'async-mutex';
 import type {
-  CapabilityAccess,
   CapabilityBinding,
   CapabilityId,
   Generation,
@@ -32,6 +31,7 @@ import { validateSemanticVersion, versionToString } from './semver.js';
 import { RuntimeDiagnosticsStore } from './diagnostics.js';
 import { RuntimeCapabilityManager } from './runtime-capabilities.js';
 import { RuntimeActivationPolicy } from './runtime-activation-policy.js';
+import { RuntimeActivationContextFactory } from './runtime-activation-context.js';
 import { RuntimeReplacementPolicy } from './runtime-replacement-policy.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 
@@ -153,6 +153,7 @@ export class FMRRuntime {
   readonly diagnostics: RuntimeDiagnostics;
   readonly #capabilityManager: RuntimeCapabilityManager;
   readonly #activationPolicy: RuntimeActivationPolicy;
+  readonly #activationContextFactory: RuntimeActivationContextFactory;
   readonly #replacementPolicy: RuntimeReplacementPolicy;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
@@ -184,6 +185,10 @@ export class FMRRuntime {
     this.#activationPolicy = new RuntimeActivationPolicy({
       createError: (moduleId, message) =>
         runtimeError('DEPENDENCY_CONFLICT', 'runtime', message, moduleId),
+    });
+    this.#activationContextFactory = new RuntimeActivationContextFactory({
+      createError: (code, origin, message, moduleId, cause) =>
+        runtimeError(code, origin, message, moduleId, cause),
     });
     this.#replacementPolicy = new RuntimeReplacementPolicy({
       createError: (code, origin, message, moduleId, phase) =>
@@ -1075,84 +1080,15 @@ export class FMRRuntime {
 
         const instanceId = this.#newId();
         const resources = new ModuleResourceScope();
-        const published = new Map<CapabilityId, CapabilityBinding>();
-        let initializing = false;
-        const capabilityAccess: CapabilityAccess = Object.freeze({
-          get: (id: CapabilityId) => integrations.capabilities.get(id),
-        });
-        const context: RuntimeContext = Object.freeze({
-          moduleId,
-          artifact: resolved.manifest.artifact,
+        const activationContext = this.#activationContextFactory.create(
+          resolved,
           instanceId,
           generation,
-          signal: controller.signal,
+          controller.signal,
           resources,
-          capabilities: capabilityAccess,
-          publishCapability: (binding: CapabilityBinding) => {
-            if (!initializing) {
-              throw runtimeError(
-                'INVALID_CAPABILITY_PUBLICATION',
-                'module',
-                'capabilities may only be published during initialize()',
-                moduleId,
-              );
-            }
-
-            if (!isObject(binding) || typeof binding.id !== 'string') {
-              throw runtimeError(
-                'INVALID_CAPABILITY_PUBLICATION',
-                'module',
-                'published capability binding is invalid',
-                moduleId,
-              );
-            }
-
-            try {
-              validateSemanticVersion(
-                binding.version,
-                `published capability '${binding.id}'.version`,
-              );
-            } catch (cause) {
-              throw runtimeError(
-                'INVALID_CAPABILITY_PUBLICATION',
-                'module',
-                `module '${moduleId}' published an invalid capability version`,
-                moduleId,
-                cause,
-              );
-            }
-
-            const declaration = resolved.manifest.provides?.find((item) => item.id === binding.id);
-
-            if (!declaration || !sameVersion(declaration.version, binding.version)) {
-              throw runtimeError(
-                'INVALID_CAPABILITY_PUBLICATION',
-                'module',
-                `module '${moduleId}' published undeclared or incompatible capability ` +
-                  `'${binding.id}'`,
-                moduleId,
-              );
-            }
-
-            if (published.has(binding.id)) {
-              throw runtimeError(
-                'INVALID_CAPABILITY_PUBLICATION',
-                'module',
-                `module '${moduleId}' published capability '${binding.id}' more than once`,
-                moduleId,
-              );
-            }
-
-            published.set(
-              binding.id,
-              Object.freeze({
-                id: binding.id,
-                version: freezeVersion(binding.version),
-                value: binding.value,
-              }),
-            );
-          },
-        });
+          integrations.capabilities,
+        );
+        const { context, published } = activationContext;
 
         const adapter = integrations.adapter;
         const instantiateStartedAt = this.#monotonicNow();
@@ -1188,7 +1124,7 @@ export class FMRRuntime {
         };
         this.#instances.set(moduleId, record);
         this.#setState(record, 'initializing');
-        initializing = true;
+        activationContext.setInitializing(true);
 
         try {
           if (controller.signal.aborted) {
@@ -1217,7 +1153,7 @@ export class FMRRuntime {
             this.#monotonicNow() - initializeStartedAt,
           );
         } finally {
-          initializing = false;
+          activationContext.setInitializing(false);
         }
 
         if (controller.signal.aborted) {
