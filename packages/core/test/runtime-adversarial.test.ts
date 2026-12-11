@@ -667,4 +667,76 @@ describe('FMRRuntime adversarial validation', () => {
       { artifactId: 'resource-v1', ownership: 'retired', state: 'failed' },
     ]);
   });
+
+  it('makes shutdown wait for an admitted retired-generation retry before disposing the current generation', async () => {
+    const retryReleaseStarted = deferred<void>();
+    const finishRetryRelease = deferred<void>();
+    const oldHandle = { value: 'shutdown-old' };
+    const newHandle = { value: 'shutdown-new' };
+    const disposed: string[] = [];
+    const releaseMount = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('initial retired mount release failure'))
+      .mockImplementationOnce(async () => {
+        retryReleaseStarted.resolve();
+        await finishRetryRelease.promise;
+      });
+    const adapter: ModuleAdapter = {
+      id: 'shutdown-retirement',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) =>
+        previous === undefined ? { active: oldHandle } : { active: newHandle, retired: previous },
+      abortMount: async () => undefined,
+      releaseMount,
+    };
+    const { runtime } = setup({ adapter });
+    const first = manifest('shutdown.retirement', 'shutdown-v1');
+    const second = { ...first, artifact: { ...first.artifact, id: 'shutdown-v2' } };
+    const target = { id: 'root', value: {} };
+
+    await runtime.activate(
+      plan(resolvedModule({ ...first, adapter: { id: 'shutdown-retirement' } })),
+      { mountTargets: new Map([['shutdown.retirement', target]]) },
+    );
+    await runtime.replace(
+      plan(resolvedModule({ ...second, adapter: { id: 'shutdown-retirement' } })),
+    );
+
+    expect(runtime.inspect('shutdown.retirement')).toMatchObject([
+      { artifactId: 'shutdown-v2', ownership: 'current', state: 'mounted' },
+      { artifactId: 'shutdown-v1', ownership: 'retired', state: 'failed' },
+    ]);
+
+    const retry = runtime.retryRetired('shutdown.retirement');
+
+    await retryReleaseStarted.promise;
+
+    const shutdown = runtime.shutdown();
+
+    expect(disposed).toEqual([]);
+    finishRetryRelease.resolve();
+
+    await expect(retry).resolves.toMatchObject([
+      { mountReleased: true, moduleDisposed: true, failures: [] },
+    ]);
+    await expect(shutdown).resolves.toHaveLength(1);
+
+    expect(releaseMount).toHaveBeenCalledTimes(3);
+    expect(releaseMount.mock.calls.map(([handle]) => handle)).toEqual([
+      oldHandle,
+      oldHandle,
+      newHandle,
+    ]);
+    expect(disposed).toEqual(['shutdown-v1', 'shutdown-v2']);
+    expect(runtime.inspect('shutdown.retirement')).toHaveLength(0);
+    expect(runtime.snapshot().instances).toHaveLength(0);
+  });
 });
