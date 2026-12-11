@@ -26,6 +26,7 @@ import { FMRRuntimeError } from './errors.js';
 import type { ModuleAdapterRegistry, ModuleLoaderRegistry } from './integrations.js';
 import { instantiateModule, loadModule } from './integrations.js';
 import { ModuleResourceScope } from './resources.js';
+import { RuntimeActivationExecutor } from './runtime-activation.js';
 import { validateSemanticVersion, versionToString } from './semver.js';
 import { RuntimeDiagnosticsStore } from './diagnostics.js';
 import { RuntimeCapabilityManager } from './runtime-capabilities.js';
@@ -146,6 +147,7 @@ export class FMRRuntime {
   readonly #capabilityManager: RuntimeCapabilityManager;
   readonly #activationPolicy: RuntimeActivationPolicy;
   readonly #activationContextFactory: RuntimeActivationContextFactory;
+  readonly #activationExecutor: RuntimeActivationExecutor;
   readonly #replacementPolicy: RuntimeReplacementPolicy;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
@@ -217,6 +219,13 @@ export class FMRRuntime {
     this.#recordLifecycle = new RuntimeRecordLifecycle({
       setState: (record, next) => this.#setState(record, next),
       failPartialMount: (record) => this.#failPartialMount(record),
+      emit: (...args) => this.#emit(...args),
+    });
+    this.#activationExecutor = new RuntimeActivationExecutor({
+      activationContextFactory: this.#activationContextFactory,
+      createId: () => this.#newId(),
+      monotonicNow: this.#monotonicNow,
+      setState: (record, next) => this.#setState(record, next),
       emit: (...args) => this.#emit(...args),
     });
   }
@@ -930,132 +939,21 @@ export class FMRRuntime {
 
         integrationsProviderIds = integrations.providerIds;
         this.#capabilityManager.acquireProviderPins(moduleId, integrationsProviderIds);
-        const loadStartedAt = this.#monotonicNow();
-        const loaded = await loadModule(
-          integrations.loader,
-          {
-            manifest: resolved.manifest,
-            operationId,
-            generation,
-          },
-          controller.signal,
-        );
-
-        this.#emit(
-          traceId,
-          operationId,
-          moduleId,
-          undefined,
-          'activate',
-          'load',
-          'success',
-          undefined,
-          this.#monotonicNow() - loadStartedAt,
-          resolved.manifest.artifact.id,
-          generation,
-        );
-
-        if (controller.signal.aborted) {
-          throw runtimeError(
-            'OPERATION_CANCELLED',
-            'runtime',
-            `activation of '${moduleId}' was cancelled after loading`,
-            moduleId,
-            controller.signal.reason,
-            'load',
-          );
-        }
-
-        const instanceId = this.#newId();
-        const resources = new ModuleResourceScope();
-        const activationContext = this.#activationContextFactory.create(
+        record = await this.#activationExecutor.execute({
           resolved,
-          instanceId,
-          generation,
-          controller.signal,
-          resources,
-          integrations.capabilities,
-        );
-        const { context, published } = activationContext;
-
-        const adapter = integrations.adapter;
-        const instantiateStartedAt = this.#monotonicNow();
-        const instance = await instantiateModule(adapter, loaded, context);
-
-        this.#emit(
-          traceId,
-          operationId,
-          moduleId,
-          undefined,
-          'activate',
-          'instantiate',
-          'success',
-          undefined,
-          this.#monotonicNow() - instantiateStartedAt,
-          resolved.manifest.artifact.id,
-          generation,
-        );
-        record = {
-          manifest: resolved.manifest,
-          instanceId,
           generation,
           controller,
-          resources,
-          context,
-          instance,
-          adapter,
-          capabilities: published,
+          loader: integrations.loader,
+          adapter: integrations.adapter,
+          capabilities: integrations.capabilities,
           providerIds: integrations.providerIds,
-          state: 'created',
-          moduleDisposeAttempted: false,
-          moduleDisposed: false,
-        };
-        this.#instances.set(moduleId, record);
-        this.#setState(record, 'initializing');
-        activationContext.setInitializing(true);
-
-        try {
-          if (controller.signal.aborted) {
-            throw runtimeError(
-              'OPERATION_CANCELLED',
-              'runtime',
-              `activation of '${moduleId}' was cancelled after instantiation`,
-              moduleId,
-              controller.signal.reason,
-              'instantiate',
-            );
-          }
-
-          const initializeStartedAt = this.#monotonicNow();
-
-          await instance.initialize(context);
-          this.#emit(
-            traceId,
-            operationId,
-            moduleId,
-            record,
-            'activate',
-            'initialize',
-            'success',
-            undefined,
-            this.#monotonicNow() - initializeStartedAt,
-          );
-        } finally {
-          activationContext.setInitializing(false);
-        }
-
-        if (controller.signal.aborted) {
-          throw runtimeError(
-            'OPERATION_CANCELLED',
-            'runtime',
-            `initialization of '${moduleId}' completed after cancellation`,
-            moduleId,
-            controller.signal.reason,
-            'initialize',
-          );
-        }
-
-        this.#setState(record, 'ready');
+          traceId,
+          operationId,
+          onRecordCreated: (created) => {
+            record = created;
+            this.#instances.set(moduleId, created);
+          },
+        });
 
         if (target) {
           const mountStartedAt = this.#monotonicNow();
