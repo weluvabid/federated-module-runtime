@@ -18,19 +18,53 @@ export interface RegistryMutationResult {
   readonly revision: number;
 }
 
-function assertRegistryId(id: string): void {
+function registryConflict(message: string, cause?: unknown): FMRRuntimeError {
+  return new FMRRuntimeError({
+    code: 'REGISTRY_CONFLICT',
+    origin: 'registry',
+    message,
+    ...(cause === undefined ? {} : { cause }),
+  });
+}
+
+function snapshotRegistryId(options: unknown): string {
+  try {
+    if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+      throw registryConflict('registry options must be a plain object');
+    }
+
+    const prototype = Object.getPrototypeOf(options);
+
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw registryConflict('registry options must be a plain object');
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(options, 'id');
+
+    if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+      throw registryConflict('registry options.id must be an enumerable data property');
+    }
+
+    return descriptor.value as string;
+  } catch (error) {
+    if (error instanceof FMRRuntimeError) {
+      throw error;
+    }
+
+    throw registryConflict('registry options could not be inspected safely', error);
+  }
+}
+
+function assertRegistryId(id: unknown): asserts id is string {
   if (
     typeof id !== 'string' ||
     id.length === 0 ||
     id.length > 128 ||
     !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(id)
   ) {
-    throw new FMRRuntimeError({
-      code: 'REGISTRY_CONFLICT',
-      origin: 'registry',
-      message:
-        'registry id must be 1–128 characters using letters, numbers, dot, underscore, colon or hyphen',
-    });
+    throw registryConflict(
+      'registry id must be 1–128 characters using letters, numbers, dot, underscore, colon or hyphen',
+    );
   }
 }
 
@@ -130,9 +164,11 @@ export class ModuleRegistry {
   #snapshot: RegistrySnapshot | undefined;
 
   constructor(options: ModuleRegistryOptions) {
-    assertRegistryId(options.id);
+    const id = snapshotRegistryId(options);
+
+    assertRegistryId(id);
     Object.defineProperty(this, 'id', {
-      value: options.id,
+      value: id,
       enumerable: true,
       writable: false,
       configurable: false,

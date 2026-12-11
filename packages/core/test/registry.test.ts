@@ -43,6 +43,60 @@ describe('ModuleRegistry', () => {
     }
   });
 
+  it('snapshots registry identity without invoking option getters', () => {
+    let invoked = false;
+    const options = Object.defineProperty({}, 'id', {
+      enumerable: true,
+      get() {
+        invoked = true;
+
+        return 'checkout-app';
+      },
+    });
+
+    expect(() => new ModuleRegistry(options as { id: string })).toThrow(FMRRuntimeError);
+    expect(invoked).toBe(false);
+  });
+
+  it('uses the validated registry identity snapshot exactly once', () => {
+    let reads = 0;
+    const options = new Proxy(
+      { id: 'checkout-app' },
+      {
+        get() {
+          reads += 1;
+
+          return reads === 1 ? 'checkout-app' : 'other-app';
+        },
+      },
+    );
+    const registry = new ModuleRegistry(options);
+
+    expect(registry.id).toBe('checkout-app');
+    expect(registry.snapshot().id).toBe('checkout-app@0');
+    expect(reads).toBe(0);
+  });
+
+  it('normalizes hostile registry option inspection failures', () => {
+    const options = new Proxy(
+      { id: 'checkout-app' },
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('descriptor trap failed');
+        },
+      },
+    );
+
+    try {
+      new ModuleRegistry(options);
+      throw new Error('expected construction to fail');
+    } catch (error) {
+      expect(error).toBeInstanceOf(FMRRuntimeError);
+      expect((error as FMRRuntimeError).code).toBe('REGISTRY_CONFLICT');
+      expect((error as FMRRuntimeError).cause).toBeInstanceOf(Error);
+    }
+  });
+
   it('registers versions, returns deterministic immutable snapshots and caches unchanged snapshots', () => {
     const registry = new ModuleRegistry({ id: 'checkout-app' });
 
