@@ -231,6 +231,27 @@ describe('loader boundary', () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
+  it('preserves opaque loader values without inspecting or cloning them', async () => {
+    const loadedValue = new Proxy(Object.create(null) as object, {
+      get() {
+        throw new Error('core must not inspect loader-owned values');
+      },
+      ownKeys() {
+        throw new Error('core must not enumerate loader-owned values');
+      },
+      getPrototypeOf() {
+        throw new Error('core must not inspect loader-owned prototypes');
+      },
+    });
+    const registeredLoader = loader({
+      load: vi.fn(async () => ({ manifest: manifest(), value: loadedValue })),
+    });
+
+    const result = await loadModule(registeredLoader, loadRequest(), new AbortController().signal);
+
+    expect(result.value).toBe(loadedValue);
+  });
+
   it('rejects loader metadata that does not match the selected artifact', async () => {
     const differentArtifact = {
       ...manifest(),
@@ -438,6 +459,28 @@ describe('adapter boundary', () => {
         cause,
       }),
     );
+  });
+
+  it('passes the opaque loaded module and runtime context to the owning adapter unchanged', async () => {
+    const loadedValue = new Proxy(Object.create(null) as object, {
+      get() {
+        throw new Error('core must not inspect adapter-owned module values');
+      },
+    });
+    const loaded: LoadedModule = { manifest: manifest(), value: loadedValue };
+    const context = runtimeContext();
+    const instantiate = vi.fn<ModuleAdapter['instantiate']>(async () => instance);
+    const registeredAdapter = adapter({ instantiate });
+
+    await expect(instantiateModule(registeredAdapter, loaded, context)).resolves.toBe(instance);
+
+    expect(instantiate).toHaveBeenCalledOnce();
+    const call = instantiate.mock.calls[0];
+
+    expect(call).toBeDefined();
+    expect(call?.[0]).toBe(loaded);
+    expect(call?.[1]).toBe(context);
+    expect(loaded.value).toBe(loadedValue);
   });
 
   it('rejects adapters that do not own the manifest integration identity', async () => {
