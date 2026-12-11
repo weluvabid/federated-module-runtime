@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('runs independent React, Vue and Svelte versions in one FMR runtime', async ({ page }) => {
+test('runs React, Vue, Svelte and Ember adapters in one FMR runtime', async ({ page }) => {
   await page.goto('/browser-tests/fixtures/independent-ownership/index.html');
 
   await expect(page.getByRole('status')).toHaveText('Independent application artifacts loaded');
@@ -14,6 +14,7 @@ test('runs independent React, Vue and Svelte versions in one FMR runtime', async
     vue35: '3.5.47',
     svelte50: '5.0.0',
     svelte560: '5.60.2',
+    ember: 'structural-fixture',
   });
 
   await page.getByRole('button', { name: 'Activate all applications' }).click();
@@ -24,6 +25,7 @@ test('runs independent React, Vue and Svelte versions in one FMR runtime', async
   const vue35 = page.getByTestId('vue35-slot');
   const svelte50 = page.getByTestId('svelte50-slot');
   const svelte560 = page.getByTestId('svelte560-slot');
+  const ember = page.getByTestId('ember-slot');
 
   await expect(react18.getByTestId('react18-root')).toContainText(
     'React 18.3.1 · independent application A',
@@ -43,8 +45,11 @@ test('runs independent React, Vue and Svelte versions in one FMR runtime', async
   await expect(svelte560.getByTestId('svelte5-root')).toContainText(
     'Svelte 5.60.2 · independent application F',
   );
+  await expect(ember.getByTestId('ember-root')).toContainText(
+    'Ember adapter · independent application G',
+  );
   await expect(page.getByRole('status')).toHaveText(
-    'Six independently bundled applications active in one FMR runtime',
+    'Seven independently bundled applications active in one FMR runtime',
   );
 
   await react18.getByRole('button', { name: 'React 18 count 0' }).click();
@@ -53,6 +58,7 @@ test('runs independent React, Vue and Svelte versions in one FMR runtime', async
   await vue35.getByRole('button', { name: 'Vue 3.5 count 0' }).click();
   await svelte50.getByRole('button', { name: 'Svelte 5.0 count 0' }).click();
   await svelte560.getByRole('button', { name: 'Svelte 5.60 count 0' }).click();
+  await ember.getByTestId('ember-count').click();
 
   await expect(react18.getByRole('button', { name: 'React 18 count 1' })).toBeVisible();
   await expect(react19.getByRole('button', { name: 'React 19 count 1' })).toBeVisible();
@@ -60,6 +66,7 @@ test('runs independent React, Vue and Svelte versions in one FMR runtime', async
   await expect(vue35.getByRole('button', { name: 'Vue 3.5 count 1' })).toBeVisible();
   await expect(svelte50.getByRole('button', { name: 'Svelte 5.0 count 1' })).toBeVisible();
   await expect(svelte560.getByRole('button', { name: 'Svelte 5.60 count 1' })).toBeVisible();
+  await expect(ember.getByRole('button', { name: 'Ember adapter count 1' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Shutdown all applications' }).click();
 
@@ -69,6 +76,7 @@ test('runs independent React, Vue and Svelte versions in one FMR runtime', async
   await expect(vue35.locator('[data-fmr-vue-root]')).toHaveCount(0);
   await expect(svelte50.locator('[data-fmr-svelte-root]')).toHaveCount(0);
   await expect(svelte560.locator('[data-fmr-svelte-root]')).toHaveCount(0);
+  await expect(ember.locator('[data-fmr-ember-root]')).toHaveCount(0);
   await expect(page.getByRole('status')).toHaveText(
     'All independently owned applications shut down',
   );

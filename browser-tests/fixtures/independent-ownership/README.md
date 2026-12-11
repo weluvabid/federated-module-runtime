@@ -1,15 +1,14 @@
 # Independent application ownership fixture
 
-This browser fixture runs one FMR runtime with three independently built application artifacts:
+This browser fixture runs one FMR runtime with seven independently built application artifacts:
 
-- React 18.3.1, bundled with its matching React DOM renderer.
-- React 19.3.1, bundled with its matching React DOM renderer.
-- Svelte 5.60.2, bundled with its own Svelte runtime.
+- React 18.3.1 and React 19.3.1, each bundled with its matching React DOM renderer.
+- Vue 3.4.38 and Vue 3.5.47, each bundled with its matching Vue runtime.
+- Svelte 5.0.0 and Svelte 5.60.2, each bundled with its matching Svelte runtime.
+- The Ember adapter, exercised with a structural Application/ApplicationInstance fixture.
 
-The FMR host imports only the framework-independent core. Each artifact exports its own adapter and
-module namespace. The React adapters receive the renderer functions from the same bundle as their
-module components and use distinct adapter IDs (`react-dom-18` and `react-dom-19`).
+Each artifact exports its own adapter and module namespace. Adapter IDs are distinct, so all seven applications can be registered and activated by one FMR runtime.
 
-This verifies that FMR does not impose a framework singleton across application artifacts. It does
-not make incompatible framework instances interoperable with one another; each application owns
-its own framework boundary.
+The Ember entry validates adapter coexistence and lifecycle integration; it is not a real Ember CLI application. Real Ember application integration remains a separate compatibility check.
+
+This verifies that FMR does not impose a framework singleton across application artifacts. It does not make incompatible framework instances interoperable with one another; each application owns its own framework boundary.

@@ -29,6 +29,7 @@ declare global {
       svelte560: string;
       vue34: string;
       vue35: string;
+      ember: string;
     };
   }
 }
@@ -82,6 +83,14 @@ const APPLICATIONS = [
     selector: '#vue35-slot',
     path: '/.browser-test/independent/vue35.js',
   },
+  {
+    id: 'app.ember',
+    artifactId: 'independent-ember',
+    adapterId: 'ember-dom-cocktail',
+    targetId: 'ember-target',
+    selector: '#ember-slot',
+    path: '/.browser-test/independent/ember.js',
+  },
 ] as const;
 
 const INTEGRITY = 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -131,9 +140,9 @@ export async function start(document: Document = window.document): Promise<void>
   const loadedArtifacts = await Promise.all(
     APPLICATIONS.map((application) => loadArtifact(application.path)),
   );
-  const [react18, react19, svelte50, svelte560, vue34, vue35] = loadedArtifacts;
+  const [react18, react19, svelte50, svelte560, vue34, vue35, ember] = loadedArtifacts;
 
-  if (!react18 || !react19 || !svelte50 || !svelte560 || !vue34 || !vue35) {
+  if (!react18 || !react19 || !svelte50 || !svelte560 || !vue34 || !vue35 || !ember) {
     throw new Error('Independent application fixture failed to load all framework artifacts');
   }
 
@@ -144,6 +153,7 @@ export async function start(document: Document = window.document): Promise<void>
     ['independent-svelte560', svelte560],
     ['independent-vue34', vue34],
     ['independent-vue35', vue35],
+    ['independent-ember', ember],
   ]);
 
   window.fmrIndependentVersions = {
@@ -153,6 +163,7 @@ export async function start(document: Document = window.document): Promise<void>
     svelte560: svelte560.frameworkVersion,
     vue34: vue34.frameworkVersion,
     vue35: vue35.frameworkVersion,
+    ember: ember.frameworkVersion,
   };
 
   const registry = new ModuleRegistry({ id: 'independent-ownership-browser' });
@@ -186,6 +197,7 @@ export async function start(document: Document = window.document): Promise<void>
   adapters.register(svelte560.adapter);
   adapters.register(vue34.adapter);
   adapters.register(vue35.adapter);
+  adapters.register(ember.adapter);
 
   const runtime = new FMRRuntime({
     runtimeId: 'independent-ownership-browser',
@@ -232,7 +244,7 @@ export async function start(document: Document = window.document): Promise<void>
         activating = false;
         active = true;
         shutdownButton.disabled = false;
-        status.textContent = 'Six independently bundled applications active in one FMR runtime';
+        status.textContent = 'Seven independently bundled applications active in one FMR runtime';
       })
       .catch((error: unknown) => {
         activating = false;

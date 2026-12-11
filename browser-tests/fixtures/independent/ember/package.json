@@ -1,0 +1,5 @@
+{
+  "name": "@fmr-test/ember-adapter-app",
+  "private": true,
+  "type": "module"
+}
