@@ -18,6 +18,7 @@ const INTEGRITY_LENGTHS: Readonly<Record<string, number>> = Object.freeze({
   sha512: 64,
 });
 const MAX_METADATA_DEPTH = 64;
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -30,6 +31,8 @@ function record(value: unknown, label: string): Record<string, unknown> {
     throw invalidManifest(`${label} must be a plain object`);
   }
 
+  const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== 'string') {
       throw invalidManifest(`${label} must not contain symbol properties`);
@@ -40,9 +43,55 @@ function record(value: unknown, label: string): Record<string, unknown> {
     if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
       throw invalidManifest(`${label}.${key} must be an enumerable data property`);
     }
+
+    result[key] = descriptor.value;
   }
 
-  return value as Record<string, unknown>;
+  return result;
+}
+
+function arrayItems(value: unknown, label: string): readonly unknown[] {
+  if (!Array.isArray(value)) {
+    throw invalidManifest(`${label} must be an array`);
+  }
+
+  if (Object.getPrototypeOf(value) !== Array.prototype) {
+    throw invalidManifest(`${label} must be a standard array`);
+  }
+
+  const items: unknown[] = [];
+
+  for (const key of Reflect.ownKeys(value)) {
+    if (key === 'length') {
+      continue;
+    }
+
+    if (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length) {
+      throw invalidManifest(`${label} contains a non-index array property`);
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+    if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+      throw invalidManifest(`${label}[${key}] must be an enumerable data property`);
+    }
+  }
+
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+
+    if (!descriptor) {
+      throw invalidManifest(`${label} contains a sparse array`);
+    }
+
+    if (!descriptor.enumerable || !('value' in descriptor)) {
+      throw invalidManifest(`${label}[${index}] must be an enumerable data property`);
+    }
+
+    items.push(descriptor.value);
+  }
+
+  return items;
 }
 
 function assertKeys(
@@ -105,31 +154,9 @@ function cloneJson(
 
   try {
     if (Array.isArray(value)) {
-      const result: JsonValue[] = [];
-
-      for (const key of Reflect.ownKeys(value)) {
-        if (key === 'length') {
-          continue;
-        }
-
-        if (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length) {
-          throw invalidManifest(`${label} contains a non-index array property`);
-        }
-
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-
-        if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
-          throw invalidManifest(`${label}[${key}] must be an enumerable data property`);
-        }
-      }
-
-      for (let index = 0; index < value.length; index += 1) {
-        if (!Object.hasOwn(value, index)) {
-          throw invalidManifest(`${label} contains a sparse array`);
-        }
-
-        result.push(cloneJson(value[index], `${label}[${index}]`, ancestors, depth + 1));
-      }
+      const result = arrayItems(value, label).map((item, index) =>
+        cloneJson(item, `${label}[${index}]`, ancestors, depth + 1),
+      );
 
       return Object.freeze(result);
     }
@@ -171,13 +198,10 @@ function validateDescriptor(value: unknown, label: string): asserts value is Int
 }
 
 function validateDependencies(value: unknown): asserts value is readonly ModuleDependency[] {
-  if (!Array.isArray(value)) {
-    throw invalidManifest('dependencies must be an array');
-  }
-
+  const items = arrayItems(value, 'dependencies');
   const seen = new Set<string>();
 
-  value.forEach((item, index) => {
+  items.forEach((item, index) => {
     const dependency = record(item, `dependencies[${index}]`);
 
     assertKeys(dependency, ['moduleId', 'version', 'optional'], `dependencies[${index}]`);
@@ -201,13 +225,10 @@ function validateCapabilities(
   label: string,
   requirement: boolean,
 ): asserts value is readonly (CapabilityRequirement | CapabilityDeclaration)[] {
-  if (!Array.isArray(value)) {
-    throw invalidManifest(`${label} must be an array`);
-  }
-
+  const items = arrayItems(value, label);
   const seen = new Set<string>();
 
-  value.forEach((item, index) => {
+  items.forEach((item, index) => {
     const capability = record(item, `${label}[${index}]`);
 
     assertKeys(
@@ -258,9 +279,29 @@ function validateIntegrity(value: unknown): asserts value is string {
     throw invalidManifest('artifact.integrity contains invalid base64');
   }
 
+  if (!isCanonicalBase64(digest)) {
+    throw invalidManifest('artifact.integrity contains non-canonical base64');
+  }
+
   if (base64DecodedLength(digest) !== expectedLength) {
     throw invalidManifest(`${algorithm} integrity digest must decode to ${expectedLength} bytes`);
   }
+}
+
+function isCanonicalBase64(value: string): boolean {
+  if (value.endsWith('==')) {
+    const secondSextet = BASE64_ALPHABET.indexOf(value[value.length - 3] ?? '');
+
+    return secondSextet >= 0 && secondSextet % 16 === 0;
+  }
+
+  if (value.endsWith('=')) {
+    const thirdSextet = BASE64_ALPHABET.indexOf(value[value.length - 2] ?? '');
+
+    return thirdSextet >= 0 && thirdSextet % 4 === 0;
+  }
+
+  return true;
 }
 
 function base64DecodedLength(value: string): number {
@@ -275,6 +316,18 @@ function base64DecodedLength(value: string): number {
 
 /** Validates, copies and deeply freezes a manifest so caller mutation cannot alter registry state. */
 export function normalizeManifest(input: unknown): ModuleManifest {
+  try {
+    return normalizeManifestUnsafe(input);
+  } catch (error) {
+    if (error instanceof FMRRuntimeError) {
+      throw error;
+    }
+
+    throw invalidManifest('manifest could not be inspected safely', error);
+  }
+}
+
+function normalizeManifestUnsafe(input: unknown): ModuleManifest {
   const manifest = record(input, 'manifest');
 
   assertKeys(

@@ -48,6 +48,73 @@ describe('manifest normalization', () => {
     );
   });
 
+  it('rejects non-canonical integrity base64 encodings', () => {
+    const source = validManifest();
+
+    (source.artifact as { id: string; integrity: string }).integrity = `sha256-${'A'.repeat(42)}B=`;
+
+    expect(() => normalizeManifest(source)).toThrow(FMRRuntimeError);
+  });
+
+  it('rejects array accessors without invoking them', () => {
+    const source = validManifest();
+    let invoked = false;
+    const dependencies: unknown[] = [];
+
+    Object.defineProperty(dependencies, '0', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        invoked = true;
+
+        return { moduleId: 'shared.ui', version: {} };
+      },
+    });
+    dependencies.length = 1;
+    (source as unknown as { dependencies: unknown[] }).dependencies = dependencies;
+
+    expect(() => normalizeManifest(source)).toThrow(FMRRuntimeError);
+    expect(invoked).toBe(false);
+  });
+
+  it('validates proxy data descriptors without invoking property getters', () => {
+    const source = validManifest();
+    let invoked = false;
+    const proxied = new Proxy(source, {
+      get() {
+        invoked = true;
+        throw new Error('get trap must not run');
+      },
+    });
+
+    expect(normalizeManifest(proxied)).toEqual(source);
+    expect(invoked).toBe(false);
+  });
+
+  it('rejects arrays with custom prototypes', () => {
+    const source = validManifest();
+    const dependencies: unknown[] = [];
+
+    Object.setPrototypeOf(dependencies, null);
+    (source as unknown as { dependencies: unknown[] }).dependencies = dependencies;
+
+    expect(() => normalizeManifest(source)).toThrow(FMRRuntimeError);
+  });
+
+  it('normalizes hostile proxy inspection failures as invalid manifests', () => {
+    const hostile = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error('proxy trap');
+        },
+      },
+    );
+
+    expect(() => normalizeManifest(hostile)).toThrow(FMRRuntimeError);
+    expect(() => normalizeManifest(hostile)).toThrow('manifest could not be inspected safely');
+  });
+
   it('rejects circular, sparse and non-JSON metadata', () => {
     const source = validManifest();
     const cyclic: Record<string, unknown> = {};
