@@ -20,7 +20,7 @@
     "typecheck": "tsc --noEmit",
     "hooks:install": "sh ./scripts/install-hooks.sh",
     "check:architecture": "node ./scripts/check-core-boundary.mjs",
-    "test:browser": "pnpm exec tsup --config browser-tests/tsup.config.ts && pnpm exec tsup --config browser-tests/host.tsup.config.ts && pnpm exec tsup --config browser-tests/module-federation-host.tsup.config.ts && pnpm exec tsup --config browser-tests/react-host.tsup.config.ts && pnpm exec tsup --config browser-tests/vue-host.tsup.config.ts && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack.config.mjs && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack-host.config.mjs && pnpm exec playwright test --config playwright.config.ts",
+    "test:browser": "pnpm exec tsup --config browser-tests/tsup.config.ts && pnpm exec tsup --config browser-tests/host.tsup.config.ts && pnpm exec tsup --config browser-tests/module-federation-host.tsup.config.ts && pnpm exec tsup --config browser-tests/react-host.tsup.config.ts && pnpm exec tsup --config browser-tests/vue-host.tsup.config.ts && pnpm exec tsup --config browser-tests/svelte-host.tsup.config.ts && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack.config.mjs && pnpm exec webpack --config browser-tests/fixtures/module-federation/webpack-host.config.mjs && pnpm exec playwright test --config playwright.config.ts",
     "check:api": "node ./scripts/check-public-api.mjs"
   },
   "devDependencies": {
@@ -36,6 +36,7 @@
     "prettier": "^3.6.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "svelte": "^5.60.2",
     "tsup": "^8.5.0",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.44.0",

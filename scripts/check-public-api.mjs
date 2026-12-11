@@ -198,6 +198,16 @@ const packageContracts = {
     values: ['createVueModuleAdapter'],
     types: ['VueModuleFactory', 'VueModuleInstance', 'VueModuleNamespace'],
   },
+  svelte: {
+    name: '@federated-module-runtime/svelte',
+    values: ['createSvelteModuleAdapter'],
+    types: [
+      'SvelteComponentDefinition',
+      'SvelteModuleFactory',
+      'SvelteModuleInstance',
+      'SvelteModuleNamespace',
+    ],
+  },
   opentelemetry: {
     name: '@federated-module-runtime/opentelemetry',
     values: ['instrumentRuntimeDiagnostics'],
