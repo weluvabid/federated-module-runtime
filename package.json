@@ -24,27 +24,27 @@
     "check:api": "node ./scripts/check-public-api.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "^9.35.0",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "1.65.2",
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@types/semver": "7.8.0",
-    "esbuild": "0.27.7",
-    "eslint": "^9.35.0",
+    "esbuild": "0.28.2",
+    "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.8",
-    "globals": "^16.4.0",
+    "globals": "^17.15.0",
     "prettier": "^3.6.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "svelte": "^5.60.2",
-    "tsup": "^8.5.0",
-    "typescript": "^5.9.2",
+    "tsup": "^9.0.0",
+    "typescript": "^7.0.2",
     "typescript-eslint": "^8.44.0",
-    "vitest": "^3.2.4",
+    "vitest": "^5.1.2",
     "vue": "^3.5.0",
     "webpack": "^5.101.3",
-    "webpack-cli": "^6.0.1"
+    "webpack-cli": "^7.3.3"
   },
   "type": "module"
 }
