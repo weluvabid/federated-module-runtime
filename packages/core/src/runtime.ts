@@ -3,7 +3,6 @@ import type {
   CapabilityBinding,
   CapabilityId,
   Generation,
-  InstanceDisposalFailure,
   InstanceDisposalReport,
   ModuleAdapter,
   ModuleId,
@@ -34,6 +33,7 @@ import { RuntimeActivationPolicy } from './runtime-activation-policy.js';
 import { RuntimeActivationContextFactory } from './runtime-activation-context.js';
 import { RuntimeReplacementPolicy } from './runtime-replacement-policy.js';
 import { RuntimeReplacementCommitter } from './runtime-replacement-commit.js';
+import { RuntimeGenerationRetirement } from './runtime-generation-retirement.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 
 export interface FMRRuntimeOptions {
@@ -151,6 +151,7 @@ export class FMRRuntime {
   readonly #activationExecutor: RuntimeActivationExecutor;
   readonly #replacementPolicy: RuntimeReplacementPolicy;
   readonly #replacementCommitter: RuntimeReplacementCommitter;
+  readonly #generationRetirement: RuntimeGenerationRetirement;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
   readonly #retiredInstances = new Map<ModuleId, RuntimeInstanceRecord[]>();
@@ -230,8 +231,27 @@ export class FMRRuntime {
       setState: (record, next) => this.#setState(record, next),
       emit: (...args) => this.#emit(...args),
     });
-    this.#replacementCommitter = new RuntimeReplacementCommitter({
+    this.#generationRetirement = new RuntimeGenerationRetirement({
       createId: () => this.#newId(),
+      acquireProviderPins: (owner, providers) =>
+        this.#capabilityManager.acquireProviderPins(owner, providers),
+      releaseProviderPins: (owner, providers) =>
+        this.#capabilityManager.releaseProviderPins(owner, providers),
+      failRecord: (record) => this.#failRecord(record),
+      lifecycle: this.#recordLifecycle,
+      getRetired: (moduleId) => this.#retiredInstances.get(moduleId),
+      setRetired: (moduleId, records) => {
+        if (records === undefined) {
+          this.#retiredInstances.delete(moduleId);
+        } else {
+          this.#retiredInstances.set(moduleId, records);
+        }
+      },
+      emitRetirement: (traceId, operationId, moduleId, record, outcome, error) =>
+        this.#emit(traceId, operationId, moduleId, record, 'replace', 'retire', outcome, error),
+    });
+    this.#replacementCommitter = new RuntimeReplacementCommitter({
+      retirement: this.#generationRetirement,
       publish: (moduleId, replacement, controller, generation) => {
         this.#instances.set(moduleId, replacement);
         this.#controllers.set(moduleId, controller);
@@ -241,20 +261,16 @@ export class FMRRuntime {
         this.#capabilityManager.acquireProviderPins(owner, providers),
       releaseProviderPins: (owner, providers) =>
         this.#capabilityManager.releaseProviderPins(owner, providers),
-      failRecord: (record) => this.#failRecord(record),
-      lifecycle: this.#recordLifecycle,
-      getRetired: (moduleId) => this.#retiredInstances.get(moduleId),
-      setRetired: (moduleId, records) => this.#retiredInstances.set(moduleId, records),
-      emit: (traceId, operationId, moduleId, record, phase, outcome, error, durationMs) =>
+      emitComplete: (traceId, operationId, moduleId, record, durationMs) =>
         this.#emit(
           traceId,
           operationId,
           moduleId,
           record,
           'replace',
-          phase,
-          outcome,
-          error,
+          'complete',
+          'success',
+          undefined,
           durationMs,
         ),
       monotonicNow: this.#monotonicNow,
@@ -380,58 +396,7 @@ export class FMRRuntime {
       const operationId = this.#newId();
 
       this.#diagnosticsStore.beginTrace(traceId);
-      const remaining: RuntimeInstanceRecord[] = [];
-      const reports: InstanceDisposalReport[] = [];
-
-      for (const record of retired) {
-        if (record.state !== 'failed') {
-          this.#failRecord(record);
-        }
-
-        const complete = await this.#recordLifecycle.cleanupFailedActivation(
-          record,
-          traceId,
-          operationId,
-        );
-
-        if (complete && record.pinOwnerId) {
-          this.#capabilityManager.releaseProviderPins(record.pinOwnerId, record.providerIds);
-          delete record.pinOwnerId;
-        }
-
-        const failures: InstanceDisposalFailure[] = [];
-
-        if (record.mountReleaseFailure) {
-          failures.push(record.mountReleaseFailure);
-        }
-
-        if (record.moduleDisposeFailure) {
-          failures.push(record.moduleDisposeFailure);
-        }
-
-        for (const failure of record.resourceReport?.failures ?? []) {
-          failures.push(Object.freeze({ phase: 'module-dispose', error: failure.error }));
-        }
-
-        reports.push(
-          Object.freeze({
-            mountReleased: record.mountedHandle === undefined && record.preparedMount === undefined,
-            moduleDisposed: record.moduleDisposed,
-            resources: record.resourceReport ?? EMPTY_RESOURCE_REPORT,
-            failures: Object.freeze(failures),
-          }),
-        );
-
-        if (!complete) {
-          remaining.push(record);
-        }
-      }
-
-      if (remaining.length > 0) {
-        this.#retiredInstances.set(moduleId, remaining);
-      } else {
-        this.#retiredInstances.delete(moduleId);
-      }
+      const reports = await this.#generationRetirement.retry(moduleId, traceId, operationId);
 
       this.#diagnosticsStore.completeTrace(traceId);
       this.#refreshSnapshots();
@@ -1472,11 +1437,7 @@ export class FMRRuntime {
             );
 
             if (!clean) {
-              record.pinOwnerId = stagingPin;
-              const retired = this.#retiredInstances.get(moduleId) ?? [];
-
-              retired.push(record);
-              this.#retiredInstances.set(moduleId, retired);
+              this.#generationRetirement.retain(moduleId, record, stagingPin);
             } else {
               this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
             }
@@ -1492,11 +1453,7 @@ export class FMRRuntime {
             this.#failRecord(record);
           }
 
-          record.pinOwnerId = stagingPin;
-          const retired = this.#retiredInstances.get(moduleId) ?? [];
-
-          retired.push(record);
-          this.#retiredInstances.set(moduleId, retired);
+          this.#generationRetirement.retain(moduleId, record, stagingPin);
         }
 
         const error =

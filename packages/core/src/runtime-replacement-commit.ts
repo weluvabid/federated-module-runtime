@@ -1,29 +1,23 @@
-import type { Generation, ModuleId, RuntimeError } from '@federated-module-runtime/contracts';
-import type { RuntimeInstanceRecord, RuntimeRecordLifecycle } from './runtime-record-lifecycle.js';
+import type { Generation, ModuleId } from '@federated-module-runtime/contracts';
+import type { RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
+import type { RuntimeGenerationRetirement } from './runtime-generation-retirement.js';
 
 export interface RuntimeReplacementCommitOptions {
-  readonly createId: () => string;
+  readonly retirement: RuntimeGenerationRetirement;
+  readonly acquireProviderPins: (owner: string, providers: readonly ModuleId[]) => void;
+  readonly releaseProviderPins: (owner: string, providers: readonly ModuleId[]) => void;
   readonly publish: (
     moduleId: ModuleId,
     replacement: RuntimeInstanceRecord,
     controller: AbortController,
     generation: Generation,
   ) => void;
-  readonly acquireProviderPins: (owner: string, providers: readonly ModuleId[]) => void;
-  readonly releaseProviderPins: (owner: string, providers: readonly ModuleId[]) => void;
-  readonly failRecord: (record: RuntimeInstanceRecord) => void;
-  readonly lifecycle: RuntimeRecordLifecycle;
-  readonly getRetired: (moduleId: ModuleId) => RuntimeInstanceRecord[] | undefined;
-  readonly setRetired: (moduleId: ModuleId, records: RuntimeInstanceRecord[]) => void;
-  readonly emit: (
+  readonly emitComplete: (
     traceId: string,
     operationId: string,
     moduleId: ModuleId,
     record: RuntimeInstanceRecord,
-    phase: string,
-    outcome: 'success' | 'failure',
-    error?: RuntimeError,
-    durationMs?: number,
+    durationMs: number,
   ) => void;
   readonly monotonicNow: () => number;
 }
@@ -70,52 +64,13 @@ export class RuntimeReplacementCommitter {
     options.releaseProviderPins(moduleId, previous.providerIds);
     options.acquireProviderPins(moduleId, providerIds);
 
-    // Keep the old generation's providers pinned until its own cleanup has completed.
-    const retiredPin = `__fmr_retired_${options.createId()}`;
+    await options.retirement.retire({ moduleId, previous, traceId, operationId });
 
-    options.acquireProviderPins(retiredPin, previous.providerIds);
-
-    // The atomic adapter handoff has retired the old handle. The old record keeps ownership
-    // until releaseMount succeeds, then module and resource cleanup can proceed.
-    options.failRecord(previous);
-    const oldClean = await options.lifecycle.cleanupFailedActivation(
-      previous,
-      traceId,
-      operationId,
-    );
-
-    if (oldClean) {
-      options.releaseProviderPins(retiredPin, previous.providerIds);
-    } else {
-      previous.pinOwnerId = retiredPin;
-      const retired = options.getRetired(moduleId) ?? [];
-
-      retired.push(previous);
-      options.setRetired(moduleId, retired);
-    }
-
-    const retirementError =
-      previous.mountReleaseFailure?.error ??
-      previous.moduleDisposeFailure?.error ??
-      previous.resourceReport?.failures[0]?.error;
-
-    options.emit(
-      traceId,
-      operationId,
-      moduleId,
-      previous,
-      'retire',
-      oldClean ? 'success' : 'failure',
-      retirementError,
-    );
-    options.emit(
+    options.emitComplete(
       traceId,
       operationId,
       moduleId,
       replacement,
-      'complete',
-      'success',
-      undefined,
       options.monotonicNow() - startedAt,
     );
   }
