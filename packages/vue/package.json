@@ -37,7 +37,7 @@
     "@federated-module-runtime/contracts": "workspace:*"
   },
   "peerDependencies": {
-    "vue": ">=3.5.0 <4"
+    "vue": ">=3.4.0 <4"
   },
   "publishConfig": {
     "access": "public"

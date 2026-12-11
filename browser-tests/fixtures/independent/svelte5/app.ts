@@ -7,7 +7,10 @@ import {
 
 export const frameworkVersion = '5.60.2';
 
-export const adapter = createSvelteModuleAdapter({ runtime: SvelteRuntime });
+export const adapter = createSvelteModuleAdapter({
+  id: 'svelte-dom-560',
+  runtime: SvelteRuntime,
+});
 
 export const namespace: SvelteModuleNamespace = {
   createFMRModule() {

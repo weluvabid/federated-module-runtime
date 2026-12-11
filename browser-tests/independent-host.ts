@@ -25,7 +25,10 @@ declare global {
     fmrIndependentVersions?: {
       react18: string;
       react19: string;
-      svelte5: string;
+      svelte50: string;
+      svelte560: string;
+      vue34: string;
+      vue35: string;
     };
   }
 }
@@ -48,12 +51,36 @@ const APPLICATIONS = [
     path: '/.browser-test/independent/react19.js',
   },
   {
-    id: 'app.svelte5',
-    artifactId: 'independent-svelte5',
-    adapterId: 'svelte-dom',
-    targetId: 'svelte5-target',
-    selector: '#svelte5-slot',
+    id: 'app.svelte50',
+    artifactId: 'independent-svelte50',
+    adapterId: 'svelte-dom-50',
+    targetId: 'svelte50-target',
+    selector: '#svelte50-slot',
+    path: '/.browser-test/independent/svelte50.js',
+  },
+  {
+    id: 'app.svelte560',
+    artifactId: 'independent-svelte560',
+    adapterId: 'svelte-dom-560',
+    targetId: 'svelte560-target',
+    selector: '#svelte560-slot',
     path: '/.browser-test/independent/svelte5.js',
+  },
+  {
+    id: 'app.vue34',
+    artifactId: 'independent-vue34',
+    adapterId: 'vue-dom-34',
+    targetId: 'vue34-target',
+    selector: '#vue34-slot',
+    path: '/.browser-test/independent/vue34.js',
+  },
+  {
+    id: 'app.vue35',
+    artifactId: 'independent-vue35',
+    adapterId: 'vue-dom-35',
+    targetId: 'vue35-target',
+    selector: '#vue35-slot',
+    path: '/.browser-test/independent/vue35.js',
   },
 ] as const;
 
@@ -104,22 +131,28 @@ export async function start(document: Document = window.document): Promise<void>
   const loadedArtifacts = await Promise.all(
     APPLICATIONS.map((application) => loadArtifact(application.path)),
   );
-  const [react18, react19, svelte5] = loadedArtifacts;
+  const [react18, react19, svelte50, svelte560, vue34, vue35] = loadedArtifacts;
 
-  if (!react18 || !react19 || !svelte5) {
+  if (!react18 || !react19 || !svelte50 || !svelte560 || !vue34 || !vue35) {
     throw new Error('Independent application fixture failed to load all framework artifacts');
   }
 
   const artifacts = new Map<string, IndependentArtifact>([
     ['independent-react18', react18],
     ['independent-react19', react19],
-    ['independent-svelte5', svelte5],
+    ['independent-svelte50', svelte50],
+    ['independent-svelte560', svelte560],
+    ['independent-vue34', vue34],
+    ['independent-vue35', vue35],
   ]);
 
   window.fmrIndependentVersions = {
     react18: react18.frameworkVersion,
     react19: react19.frameworkVersion,
-    svelte5: svelte5.frameworkVersion,
+    svelte50: svelte50.frameworkVersion,
+    svelte560: svelte560.frameworkVersion,
+    vue34: vue34.frameworkVersion,
+    vue35: vue35.frameworkVersion,
   };
 
   const registry = new ModuleRegistry({ id: 'independent-ownership-browser' });
@@ -149,7 +182,10 @@ export async function start(document: Document = window.document): Promise<void>
 
   adapters.register(react18.adapter);
   adapters.register(react19.adapter);
-  adapters.register(svelte5.adapter);
+  adapters.register(svelte50.adapter);
+  adapters.register(svelte560.adapter);
+  adapters.register(vue34.adapter);
+  adapters.register(vue35.adapter);
 
   const runtime = new FMRRuntime({
     runtimeId: 'independent-ownership-browser',
@@ -196,7 +232,7 @@ export async function start(document: Document = window.document): Promise<void>
         activating = false;
         active = true;
         shutdownButton.disabled = false;
-        status.textContent = 'Three independently bundled applications active in one FMR runtime';
+        status.textContent = 'Six independently bundled applications active in one FMR runtime';
       })
       .catch((error: unknown) => {
         activating = false;

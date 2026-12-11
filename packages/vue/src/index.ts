@@ -8,13 +8,13 @@ import type {
   PreparedMount,
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
-import type { App, Component, createApp } from 'vue';
+import type { App, Component } from 'vue';
 
 export interface VueModuleAdapterOptions {
   /** Unique registry identity when multiple Vue runtimes are registered. */
   readonly id?: string;
   /** The Vue runtime paired with this adapter's module generations. */
-  readonly runtime: { readonly createApp: typeof createApp };
+  readonly runtime: { readonly createApp: (...args: never[]) => unknown };
 }
 
 export interface VueModuleInstance extends ModuleInstance {
@@ -122,7 +122,7 @@ export function createVueModuleAdapter(options: VueModuleAdapterOptions): Module
     throw new TypeError('Vue adapter id must be a non-empty string');
   }
 
-  const { createApp } = options.runtime;
+  const createApp = options.runtime.createApp;
 
   return {
     id,
@@ -191,7 +191,7 @@ export function createVueModuleAdapter(options: VueModuleAdapterOptions): Module
       const container = target.value.ownerDocument.createElement('div');
 
       container.dataset['fmrVueRoot'] = '';
-      const app = createApp(component);
+      const app = createApp(component as never) as App;
       const configureApp = (instance as Partial<VueModuleInstance>).configureApp;
       let mountStarted = false;
 
