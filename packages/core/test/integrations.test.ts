@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as integrationFacade from '../src/integrations.js';
 import type {
   LoadedModule,
   ModuleAdapter,
@@ -64,6 +65,18 @@ const runtimeContext = () =>
   ({
     signal: new AbortController().signal,
   }) as RuntimeContext;
+
+describe('integration facade', () => {
+  it('exposes only the stable integration entry points', () => {
+    expect(Object.keys(integrationFacade).sort()).toEqual([
+      'ModuleAdapterRegistry',
+      'ModuleLoaderRegistry',
+      'instantiateModule',
+      'loadModule',
+      'resolveIntegrations',
+    ]);
+  });
+});
 
 describe('integration registries', () => {
   it('registers loader and adapter implementations and resolves manifest ownership', () => {
