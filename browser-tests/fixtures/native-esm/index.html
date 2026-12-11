@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FMR native ESM integration fixture</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "fmr-catalog/": "/browser-tests/fixtures/native-esm/modules/"
+        }
+      }
+    </script>
+    <script type="module">
+      import { start } from '/.browser-test/host.js';
+
+      start();
+    </script>
+  </head>
+  <body>
+    <p id="runtime-status" role="status" aria-live="polite">Loading runtime…</p>
+    <button id="activate" type="button">Activate catalog v1</button>
+    <button id="replace" type="button" disabled>Replace with v2</button>
+    <button id="shutdown" type="button" disabled>Shutdown runtime</button>
+    <div id="module-slot" data-testid="module-slot"></div>
+    <ol id="runtime-events" data-testid="runtime-events"></ol>
+  </body>
+</html>

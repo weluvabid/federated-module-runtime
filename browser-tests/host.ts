@@ -85,7 +85,10 @@ export function start(document: Document = window.document): BrowserHost {
         // The first artifact intentionally uses a bare specifier mapped by the host document.
         return artifactId === 'catalog-v1'
           ? `fmr-catalog/${artifactId}.js`
-          : new URL(`./modules/${artifactId}.js`, document.baseURI);
+          : new URL(
+              `/browser-tests/fixtures/native-esm/modules/${artifactId}.js`,
+              document.baseURI,
+            );
       },
     }),
   );

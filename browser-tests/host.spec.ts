@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-test('composes ESM, DOM and telemetry integrations in the browser host', async ({ page }) => {
-  await page.goto('/examples/browser-host/index.html');
+test('loads native ESM through import maps and URL resolution in a real browser', async ({
+  page,
+}) => {
+  await page.goto('/browser-tests/fixtures/native-esm/index.html');
 
   await expect(page.getByRole('status')).toHaveText('Runtime ready');
   await expect(page.getByRole('status')).toHaveAttribute('data-telemetry', 'bridge-attached');
