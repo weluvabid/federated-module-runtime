@@ -1,4 +1,3 @@
-import { Mutex } from 'async-mutex';
 import type {
   CapabilityBinding,
   CapabilityId,
@@ -35,6 +34,7 @@ import { RuntimeReplacementPolicy } from './runtime-replacement-policy.js';
 import { RuntimeReplacementCommitter } from './runtime-replacement-commit.js';
 import { RuntimeGenerationRetirement } from './runtime-generation-retirement.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
+import { RuntimeConcurrencyCoordinator } from './runtime-concurrency.js';
 
 export interface FMRRuntimeOptions {
   readonly runtimeId: string;
@@ -56,11 +56,6 @@ export interface ActivationOptions {
 export interface ReplacementOptions {
   /** Override the previous mount target. Defaults to the currently mounted target. */
   readonly mountTarget?: MountTarget;
-}
-
-interface MutexEntry {
-  readonly mutex: Mutex;
-  references: number;
 }
 
 type MountableAdapter = Extract<ModuleAdapter, { readonly capabilities: { readonly mount: true } }>;
@@ -159,15 +154,12 @@ export class FMRRuntime {
   readonly #controllers = new Map<ModuleId, AbortController>();
   readonly #replacementControllers = new Map<ModuleId, AbortController>();
   readonly #disposeRequested = new Set<ModuleId>();
-  readonly #mutexes = new Map<ModuleId, MutexEntry>();
+  readonly #concurrency: RuntimeConcurrencyCoordinator;
   readonly #idFactory: () => string;
   readonly #now: () => number;
   readonly #monotonicNow: () => number;
   readonly #diagnosticsStore: RuntimeDiagnosticsStore;
-  #shutdownState: 'open' | 'closing' | 'closed' = 'open';
   #shutdownPromise: Promise<readonly InstanceDisposalReport[]> | undefined;
-  #activeOperations = 0;
-  #quiescenceResolver: (() => void) | undefined;
 
   constructor(options: FMRRuntimeOptions) {
     if (
@@ -179,6 +171,10 @@ export class FMRRuntime {
     }
 
     this.runtimeId = options.runtimeId;
+    this.#concurrency = new RuntimeConcurrencyCoordinator({
+      runtimeId: this.runtimeId,
+      createError: (message) => runtimeError('RUNTIME_SHUTTING_DOWN', 'runtime', message),
+    });
     this.#activationPolicy = new RuntimeActivationPolicy({
       createError: (moduleId, message) =>
         runtimeError('DEPENDENCY_CONFLICT', 'runtime', message, moduleId),
@@ -762,7 +758,7 @@ export class FMRRuntime {
       return this.#shutdownPromise;
     }
 
-    this.#shutdownState = 'closing';
+    this.#concurrency.beginShutdown();
 
     for (const controller of this.#controllers.values()) {
       controller.abort('runtime shutdown requested');
@@ -778,53 +774,17 @@ export class FMRRuntime {
   }
 
   async #finishShutdown(): Promise<readonly InstanceDisposalReport[]> {
-    await this.#waitForQuiescence();
+    await this.#concurrency.waitForQuiescence();
     const reports = await this.#disposeAll();
 
-    this.#shutdownState = 'closed';
+    this.#concurrency.completeShutdown();
     this.#refreshSnapshots();
 
     return reports;
   }
 
   #enterOperation(allowAfterShutdown = false): () => void {
-    if (
-      this.#shutdownState !== 'open' &&
-      !(allowAfterShutdown && this.#shutdownState === 'closed')
-    ) {
-      throw runtimeError(
-        'RUNTIME_SHUTTING_DOWN',
-        'runtime',
-        `runtime '${this.runtimeId}' is ${this.#shutdownState} and does not accept new operations`,
-      );
-    }
-
-    this.#activeOperations += 1;
-    let left = false;
-
-    return () => {
-      if (left) {
-        return;
-      }
-
-      left = true;
-      this.#activeOperations -= 1;
-
-      if (this.#activeOperations === 0) {
-        this.#quiescenceResolver?.();
-        this.#quiescenceResolver = undefined;
-      }
-    };
-  }
-
-  #waitForQuiescence(): Promise<void> {
-    if (this.#activeOperations === 0) {
-      return Promise.resolve();
-    }
-
-    return new Promise((resolve) => {
-      this.#quiescenceResolver = resolve;
-    });
+    return this.#concurrency.enterOperation(allowAfterShutdown);
   }
 
   snapshot(): RuntimeSnapshot {
@@ -843,7 +803,7 @@ export class FMRRuntime {
     const moduleId = resolved.manifest.id;
 
     await this.#withModuleLock(moduleId, async () => {
-      if (this.#shutdownState !== 'open') {
+      if (this.#concurrency.state !== 'open') {
         throw runtimeError(
           'OPERATION_CANCELLED',
           'runtime',
@@ -1055,7 +1015,7 @@ export class FMRRuntime {
     const moduleId = resolved.manifest.id;
 
     await this.#withModuleLock(moduleId, async () => {
-      if (this.#shutdownState !== 'open') {
+      if (this.#concurrency.state !== 'open') {
         throw runtimeError(
           'OPERATION_CANCELLED',
           'runtime',
@@ -1677,28 +1637,7 @@ export class FMRRuntime {
     return id;
   }
 
-  async #withModuleLock<T>(moduleId: ModuleId, operation: () => Promise<T>): Promise<T> {
-    let entry = this.#mutexes.get(moduleId);
-
-    if (!entry) {
-      entry = { mutex: new Mutex(), references: 0 };
-      this.#mutexes.set(moduleId, entry);
-    }
-
-    entry.references += 1;
-
-    try {
-      return await entry.mutex.runExclusive(operation);
-    } finally {
-      entry.references -= 1;
-
-      if (
-        entry.references === 0 &&
-        !entry.mutex.isLocked() &&
-        this.#mutexes.get(moduleId) === entry
-      ) {
-        this.#mutexes.delete(moduleId);
-      }
-    }
+  #withModuleLock<T>(moduleId: ModuleId, operation: () => Promise<T>): Promise<T> {
+    return this.#concurrency.withModuleLock(moduleId, operation);
   }
 }
