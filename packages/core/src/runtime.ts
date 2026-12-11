@@ -31,6 +31,7 @@ import { ModuleResourceScope } from './resources.js';
 import { validateSemanticVersion, versionToString } from './semver.js';
 import { RuntimeDiagnosticsStore } from './diagnostics.js';
 import { RuntimeCapabilityManager } from './runtime-capabilities.js';
+import { RuntimeActivationPolicy } from './runtime-activation-policy.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 
 export interface FMRRuntimeOptions {
@@ -150,6 +151,7 @@ export class FMRRuntime {
   readonly runtimeId: string;
   readonly diagnostics: RuntimeDiagnostics;
   readonly #capabilityManager: RuntimeCapabilityManager;
+  readonly #activationPolicy: RuntimeActivationPolicy;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
   readonly #retiredInstances = new Map<ModuleId, RuntimeInstanceRecord[]>();
@@ -177,6 +179,10 @@ export class FMRRuntime {
     }
 
     this.runtimeId = options.runtimeId;
+    this.#activationPolicy = new RuntimeActivationPolicy({
+      createError: (moduleId, message) =>
+        runtimeError('DEPENDENCY_CONFLICT', 'runtime', message, moduleId),
+    });
     this.#capabilityManager = new RuntimeCapabilityManager({
       loaders: options.loaders,
       adapters: options.adapters,
@@ -967,28 +973,7 @@ export class FMRRuntime {
             );
           }
 
-          const expectedProviders = [
-            ...new Set(
-              resolved.dependencies
-                .map((dependency) =>
-                  dependency.kind === 'module'
-                    ? dependency.moduleId
-                    : dependency.provider.kind === 'module'
-                      ? dependency.provider.moduleId
-                      : undefined,
-                )
-                .filter((providerId): providerId is ModuleId => providerId !== undefined),
-            ),
-          ].sort();
-
-          if (expectedProviders.join('\u0000') !== active.providerIds.join('\u0000')) {
-            throw runtimeError(
-              'DEPENDENCY_CONFLICT',
-              'runtime',
-              `active module '${moduleId}' is pinned to a different dependency provider set`,
-              moduleId,
-            );
-          }
+          this.#activationPolicy.assertProviderSet(resolved, active.providerIds);
 
           if (target && active.state === 'ready') {
             await this.#recordLifecycle.mountRecord(active, target);
@@ -1379,28 +1364,7 @@ export class FMRRuntime {
         previous.manifest.artifact.id === resolved.manifest.artifact.id &&
         sameVersion(previous.manifest.version, resolved.manifest.version)
       ) {
-        const expectedProviders = [
-          ...new Set(
-            resolved.dependencies
-              .map((dependency) =>
-                dependency.kind === 'module'
-                  ? dependency.moduleId
-                  : dependency.provider.kind === 'module'
-                    ? dependency.provider.moduleId
-                    : undefined,
-              )
-              .filter((providerId): providerId is ModuleId => providerId !== undefined),
-          ),
-        ].sort();
-
-        if (expectedProviders.join('\u0000') !== previous.providerIds.join('\u0000')) {
-          throw runtimeError(
-            'DEPENDENCY_CONFLICT',
-            'runtime',
-            `active module '${moduleId}' is pinned to a different dependency provider set`,
-            moduleId,
-          );
-        }
+        this.#activationPolicy.assertProviderSet(resolved, previous.providerIds);
 
         return;
       }
