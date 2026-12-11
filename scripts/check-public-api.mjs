@@ -208,6 +208,20 @@ const packageContracts = {
       'SvelteModuleNamespace',
     ],
   },
+  ember: {
+    name: '@federated-module-runtime/ember',
+    values: ['createEmberModuleAdapter'],
+    types: [
+      'EmberApplication',
+      'EmberApplicationInstance',
+      'EmberDestroyable',
+      'EmberModuleAdapterOptions',
+      'EmberModuleFactory',
+      'EmberModuleInstance',
+      'EmberModuleNamespace',
+      'EmberVisitOptions',
+    ],
+  },
   opentelemetry: {
     name: '@federated-module-runtime/opentelemetry',
     values: ['instrumentRuntimeDiagnostics'],

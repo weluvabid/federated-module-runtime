@@ -30,6 +30,8 @@ pnpm hooks:install
 - `@federated-module-runtime/webpack` — optional Webpack 5 Module Federation remote-container integration.
 - `@federated-module-runtime/react` — optional React DOM lifecycle and atomic-mount adapter.
 - `@federated-module-runtime/vue` — optional Vue 3 DOM lifecycle and atomic-mount adapter.
+- `@federated-module-runtime/svelte` — optional Svelte 5 DOM lifecycle and atomic-mount adapter.
+- `@federated-module-runtime/ember` — optional Ember Application lifecycle and atomic-mount adapter.
 
 ## End-to-end browser host
 

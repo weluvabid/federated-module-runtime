@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FMR Ember adapter fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>FMR Ember adapter fixture</h1>
+      <p id="runtime-status" role="status">Loading Ember runtime</p>
+      <section id="module-slot" data-testid="module-slot"></section>
+      <div>
+        <button id="activate" type="button">Activate Ember catalog v1</button>
+        <button id="fail-replace" type="button" disabled>Attempt failed Ember replacement</button>
+        <button id="replace" type="button" disabled>Replace with Ember v2</button>
+        <button id="shutdown" type="button" disabled>Shutdown Ember runtime</button>
+      </div>
+    </main>
+    <script type="module" src="/.browser-test/ember-host.js"></script>
+  </body>
+</html>
