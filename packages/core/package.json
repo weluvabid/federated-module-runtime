@@ -54,7 +54,7 @@
   },
   "dependencies": {
     "async-mutex": "0.5.0",
-    "@dagrejs/graphlib": "4.0.5",
+    "@dagrejs/graphlib": "4.0.8",
     "@federated-module-runtime/contracts": "workspace:*",
     "semver": "7.8.6"
   }
