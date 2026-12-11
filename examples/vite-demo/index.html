@@ -1,162 +1,380 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101010" />
+    <meta name="theme-color" content="#fafaf8" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="https://raw.githubusercontent.com/weluvabid/me/main/favicon/favicon.svg"
+    />
     <meta
       name="description"
-      content="A live demonstration of Federated Module Runtime coordinating independently developed
-        React, Vue and Svelte modules."
+      content="A live demonstration of Federated Module Runtime coordinating independently developed React, Vue and Svelte modules."
     />
     <title>FMR — Golden Path</title>
   </head>
   <body>
-    <div id="app">
-      <header class="site-header">
-        <a class="wordmark" href="./" aria-label="Federated Module Runtime home">FMR</a>
-        <span class="header-caption">GOLDEN PATH / 01</span>
-        <a class="source-link" href="https://github.com/weluvabid/federated-module-runtime">
-          Source <span aria-hidden="true">↗</span>
+    <div id="app" class="mx-auto w-[calc(100%-32px)] max-w-[1120px]">
+      <header class="flex min-h-[68px] items-center justify-between border-b border-base-300">
+        <a
+          class="inline-flex items-center gap-2 text-[12px] font-bold tracking-[0.1em]"
+          href="./"
+          aria-label="Federated Module Runtime home"
+        >
+          <span
+            class="grid size-7 place-items-center rounded-md border border-base-content text-sm tracking-normal"
+            >F</span
+          >
+          <span>FMR</span>
+          <span class="font-normal text-base-content/70">/ DEMO</span>
         </a>
       </header>
 
-      <main>
-        <section class="intro">
-          <p class="eyebrow">ONE HOST. THREE FRAMEWORKS. ONE RUNTIME.</p>
-          <h1>Teams build independently.<br /><span>FMR coordinates the whole.</span></h1>
-          <p class="intro-copy">
-            Three independently authored modules, each using its own framework adapter, run inside
-            one host-owned runtime. Activate them, replace a live generation, then shut everything
-            down through one lifecycle.
+      <main class="pb-14 pt-10 sm:pt-14">
+        <section class="mb-9 max-w-[760px] sm:mb-11">
+          <p class="mb-3 text-[10px] font-bold tracking-[0.15em] text-base-content/70">
+            ONE HOST · THREE FRAMEWORKS · ONE RUNTIME
           </p>
-        </section>
-
-        <section class="runtime-panel" aria-labelledby="runtime-title">
-          <div class="panel-heading">
-            <div>
-              <p class="eyebrow">HOST APPLICATION</p>
-              <h2 id="runtime-title">Runtime control</h2>
-            </div>
-            <p id="runtime-status" class="status" role="status" aria-live="polite">
-              Ready to activate
-            </p>
-          </div>
-          <div class="runtime-controls">
-            <button id="activate" class="button button-primary" type="button">
-              Activate all modules
-            </button>
-            <button id="replace" class="button" type="button" disabled>
-              Replace React with v2
-            </button>
-            <button id="shutdown" class="button button-quiet" type="button" disabled>
-              Shutdown
-            </button>
-          </div>
-          <div class="runtime-meta">
-            <span>Runtime <strong>fmr-golden-path</strong></span>
-            <span>Loader <strong>vite-esm-chunks</strong></span>
-            <span>Policy <strong>golden-path-v1</strong></span>
-          </div>
-        </section>
-
-        <section class="modules-section" aria-labelledby="modules-title">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">INDEPENDENT MODULES</p>
-              <h2 id="modules-title">One application surface</h2>
-            </div>
-            <span class="section-note">Each module owns its UI and local state</span>
-          </div>
-
-          <div class="module-grid">
-            <article class="module-card">
-              <div class="module-card-heading">
-                <div>
-                  <span class="framework-label">01 / REACT</span>
-                  <h3>Catalog</h3>
-                </div>
-                <span class="module-version" id="react-version">v1 · inactive</span>
-              </div>
-              <div
-                id="react-target"
-                class="module-target"
-                role="group"
-                aria-label="React module mount target"
-              >
-                <p class="target-placeholder">Waiting for activation</p>
-              </div>
-            </article>
-
-            <article class="module-card">
-              <div class="module-card-heading">
-                <div>
-                  <span class="framework-label">02 / VUE</span>
-                  <h3>Activity</h3>
-                </div>
-                <span class="module-version">Vue 3</span>
-              </div>
-              <div
-                id="vue-target"
-                class="module-target"
-                role="group"
-                aria-label="Vue module mount target"
-              >
-                <p class="target-placeholder">Waiting for activation</p>
-              </div>
-            </article>
-
-            <article class="module-card">
-              <div class="module-card-heading">
-                <div>
-                  <span class="framework-label">03 / SVELTE</span>
-                  <h3>Insights</h3>
-                </div>
-                <span class="module-version">Svelte 5</span>
-              </div>
-              <div
-                id="svelte-target"
-                class="module-target"
-                role="group"
-                aria-label="Svelte module mount target"
-              >
-                <p class="target-placeholder">Waiting for activation</p>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <section class="events-section" aria-labelledby="events-title">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">OBSERVABILITY</p>
-              <h2 id="events-title">Lifecycle stream</h2>
-            </div>
-            <span id="event-count" class="section-note">0 events</span>
-          </div>
-          <ol id="runtime-events" class="event-list" aria-live="polite">
-            <li class="event-empty">Runtime events will appear here.</li>
-          </ol>
-        </section>
-
-        <section class="architecture-note">
-          <p class="eyebrow">WHAT YOU ARE SEEING</p>
+          <p class="max-w-[680px] text-sm leading-[1.7] text-base-content/70 sm:text-base">
+            FMR resolves compatible module graphs, serializes lifecycle operations per module and
+            publishes replacements through adapter-controlled mount commits. Independent modules can
+            progress concurrently without sharing generation state or resource ownership.
+          </p>
           <p>
-            The host owns manifests, resolution policy, loader and adapter registrations, mount
-            targets and runtime lifecycle. React, Vue and Svelte modules keep their own framework
-            applications. FMR coordinates activation, generation replacement and shutdown.
+            <a
+              class="link link-hover text-sm"
+              href="https://github.com/weluvabid/federated-module-runtime"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Read More on Github</a
+            >.
           </p>
+        </section>
+
+        <section
+          class="card rounded-[14px] border border-base-300 bg-base-100 shadow-none"
+          aria-labelledby="runtime-title"
+        >
+          <div class="card-body gap-5 p-4 sm:p-6">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p class="mb-1 text-[10px] font-bold tracking-[0.15em] text-base-content/70">
+                  HOST APPLICATION
+                </p>
+                <h2 id="runtime-title" class="text-xl font-bold tracking-[-0.025em]">
+                  Runtime control
+                </h2>
+              </div>
+              <p
+                id="runtime-status"
+                class="flex items-center gap-2 text-xs text-base-content/70"
+                role="status"
+                aria-live="polite"
+              >
+                <span id="runtime-dot" class="runtime-dot" data-state="ready"></span
+                ><span>Ready to activate</span>
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="activate" class="btn btn-neutral btn-sm rounded-lg px-4" type="button">
+                Activate all modules
+              </button>
+              <button
+                id="replace"
+                class="btn btn-outline btn-sm rounded-lg px-4"
+                type="button"
+                disabled
+              >
+                Replace React with v2
+              </button>
+              <button
+                id="shutdown"
+                class="btn btn-ghost btn-sm rounded-lg px-4"
+                type="button"
+                disabled
+              >
+                Shutdown
+              </button>
+            </div>
+            <div
+              class="flex flex-wrap gap-x-6 gap-y-2 border-t border-base-300 pt-4 text-[11px] text-base-content/70"
+            >
+              <span
+                >Runtime
+                <strong class="ml-1 font-medium text-base-content">fmr-golden-path</strong></span
+              >
+              <span
+                >Loader
+                <strong class="ml-1 font-medium text-base-content">vite-esm-chunks</strong></span
+              >
+              <span>
+                Policy
+                <strong class="ml-1 font-medium text-base-content">
+                  golden-path-v1 · exact versions · dependency-first activation
+                </strong>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="mt-10" aria-labelledby="modules-title">
+          <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p class="mb-1 text-[10px] font-bold tracking-[0.15em] text-base-content/70">
+                INDEPENDENT MODULES
+              </p>
+              <h2 id="modules-title" class="text-xl font-bold tracking-[-0.025em]">
+                Module workspace
+              </h2>
+            </div>
+            <span class="text-xs text-base-content/70"
+              >Each module owns its UI, state and lifecycle</span
+            >
+          </div>
+          <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <article
+              class="card min-w-0 rounded-[12px] border border-base-300 bg-base-100 shadow-none"
+            >
+              <div class="card-body gap-3 p-4">
+                <div class="flex min-h-12 items-start justify-between gap-3">
+                  <div>
+                    <span class="text-[10px] font-bold tracking-[0.12em] text-base-content/70"
+                      >01 / REACT</span
+                    >
+                    <h3 class="mt-1 text-lg font-bold">Catalog</h3>
+                    <code class="text-[10px] text-base-content/70">demo.react-catalog</code>
+                  </div>
+                  <span id="react-version" class="badge badge-ghost badge-sm whitespace-nowrap"
+                    >inactive</span
+                  >
+                </div>
+                <div class="module-stage">
+                  <div
+                    id="react-target"
+                    class="module-target min-h-[150px] rounded-lg border border-dashed border-base-300 bg-base-200/50 p-3"
+                    role="group"
+                    aria-label="React module mount target"
+                  ></div>
+                  <p id="react-placeholder" class="module-placeholder">
+                    Module not mounted. Activate to load it.
+                  </p>
+                </div>
+                <div class="flex gap-2">
+                  <button
+                    id="react-activate"
+                    class="btn btn-neutral btn-xs rounded-md"
+                    type="button"
+                  >
+                    Activate</button
+                  ><button
+                    id="react-dispose"
+                    class="btn btn-outline btn-xs rounded-md"
+                    type="button"
+                    disabled
+                  >
+                    Dispose
+                  </button>
+                </div>
+              </div>
+            </article>
+            <article
+              class="card min-w-0 rounded-[12px] border border-base-300 bg-base-100 shadow-none"
+            >
+              <div class="card-body gap-3 p-4">
+                <div class="flex min-h-12 items-start justify-between gap-3">
+                  <div>
+                    <span class="text-[10px] font-bold tracking-[0.12em] text-base-content/70"
+                      >02 / VUE</span
+                    >
+                    <h3 class="mt-1 text-lg font-bold">Activity</h3>
+                    <code class="text-[10px] text-base-content/70">demo.vue-activity</code>
+                  </div>
+                  <span id="vue-version" class="badge badge-ghost badge-sm whitespace-nowrap"
+                    >inactive</span
+                  >
+                </div>
+                <div class="module-stage">
+                  <div
+                    id="vue-target"
+                    class="module-target min-h-[150px] rounded-lg border border-dashed border-base-300 bg-base-200/50 p-3"
+                    role="group"
+                    aria-label="Vue module mount target"
+                  ></div>
+                  <p id="vue-placeholder" class="module-placeholder">
+                    Module not mounted. Activate to load it.
+                  </p>
+                </div>
+                <div class="flex gap-2">
+                  <button id="vue-activate" class="btn btn-neutral btn-xs rounded-md" type="button">
+                    Activate</button
+                  ><button
+                    id="vue-dispose"
+                    class="btn btn-outline btn-xs rounded-md"
+                    type="button"
+                    disabled
+                  >
+                    Dispose
+                  </button>
+                </div>
+              </div>
+            </article>
+            <article
+              class="card min-w-0 rounded-[12px] border border-base-300 bg-base-100 shadow-none"
+            >
+              <div class="card-body gap-3 p-4">
+                <div class="flex min-h-12 items-start justify-between gap-3">
+                  <div>
+                    <span class="text-[10px] font-bold tracking-[0.12em] text-base-content/70"
+                      >03 / SVELTE</span
+                    >
+                    <h3 class="mt-1 text-lg font-bold">Insights</h3>
+                    <code class="text-[10px] text-base-content/70">demo.svelte-insights</code>
+                  </div>
+                  <span id="svelte-version" class="badge badge-ghost badge-sm whitespace-nowrap"
+                    >inactive</span
+                  >
+                </div>
+                <div class="module-stage">
+                  <div
+                    id="svelte-target"
+                    class="module-target min-h-[150px] rounded-lg border border-dashed border-base-300 bg-base-200/50 p-3"
+                    role="group"
+                    aria-label="Svelte module mount target"
+                  ></div>
+                  <p id="svelte-placeholder" class="module-placeholder">
+                    Module not mounted. Activate to load it.
+                  </p>
+                </div>
+                <div class="flex gap-2">
+                  <button
+                    id="svelte-activate"
+                    class="btn btn-neutral btn-xs rounded-md"
+                    type="button"
+                  >
+                    Activate</button
+                  ><button
+                    id="svelte-dispose"
+                    class="btn btn-outline btn-xs rounded-md"
+                    type="button"
+                    disabled
+                  >
+                    Dispose
+                  </button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section
+          class="card mt-10 rounded-[14px] border border-base-300 bg-base-100 shadow-none"
+          aria-labelledby="events-title"
+        >
+          <div class="card-body gap-4 p-4 sm:p-6">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p class="mb-1 text-[10px] font-bold tracking-[0.15em] text-base-content/70">
+                  OBSERVABILITY
+                </p>
+                <h2 id="events-title" class="text-xl font-bold tracking-[-0.025em]">
+                  Runtime events
+                </h2>
+                <p class="mt-1 text-xs text-base-content/70">
+                  Ordered lifecycle events emitted by the runtime.
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <label class="sr-only" for="event-filter">Filter runtime events</label
+                ><select id="event-filter" class="select select-bordered select-xs w-32 rounded-lg">
+                  <option value="all">All events</option>
+                  <option value="failure">Failures</option>
+                  <option value="activate">Activation</option>
+                  <option value="mount">Mount</option>
+                  <option value="update">Update</option>
+                  <option value="replace">Replacement</option>
+                  <option value="dispose">Disposal</option></select
+                ><span id="event-count" class="text-[11px] tabular-nums text-base-content/70"
+                  >0 events</span
+                >
+              </div>
+            </div>
+            <div
+              id="event-retention"
+              class="hidden rounded-lg bg-base-200 px-3 py-2 text-xs text-base-content/70"
+              role="status"
+            ></div>
+            <p id="event-empty" class="py-3 text-xs text-base-content/70" role="status">
+              Activate a module to see its lifecycle events.
+            </p>
+            <div id="runtime-events" class="grid w-full min-w-0 gap-3" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section class="mt-10" aria-labelledby="guarantees-title">
+          <div class="mb-4">
+            <p class="mb-1 text-[10px] font-bold tracking-[0.15em] text-base-content/70">
+              KERNEL GUARANTEES
+            </p>
+            <h2 id="guarantees-title" class="text-xl font-bold tracking-[-0.025em]">
+              Runtime-enforced invariants
+            </h2>
+          </div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <article class="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h3 class="text-sm font-bold">Deterministic resolution</h3>
+              <p class="mt-1 text-xs leading-[1.6] text-base-content/70">
+                Compatible versions and providers are selected from a registry snapshot under a
+                versioned policy.
+              </p>
+            </article>
+            <article class="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h3 class="text-sm font-bold">Serialized module lifecycle</h3>
+              <p class="mt-1 text-xs leading-[1.6] text-base-content/70">
+                Operations for one module run in order; independent module IDs can progress
+                concurrently.
+              </p>
+            </article>
+            <article class="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h3 class="text-sm font-bold">Atomic generation handoff</h3>
+              <p class="mt-1 text-xs leading-[1.6] text-base-content/70">
+                The current generation stays mounted until the replacement is ready to commit.
+              </p>
+            </article>
+            <article class="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h3 class="text-sm font-bold">Generation-scoped ownership</h3>
+              <p class="mt-1 text-xs leading-[1.6] text-base-content/70">
+                Each generation has independent cancellation, resources and mount ownership.
+              </p>
+            </article>
+            <article class="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h3 class="text-sm font-bold">Abortable in-flight work</h3>
+              <p class="mt-1 text-xs leading-[1.6] text-base-content/70">
+                Disposal aborts generation work before serialized cleanup begins.
+              </p>
+            </article>
+            <article class="rounded-xl border border-base-300 bg-base-100 p-4">
+              <h3 class="text-sm font-bold">Bounded diagnostics</h3>
+              <p class="mt-1 text-xs leading-[1.6] text-base-content/70">
+                Events and traces use configured retention limits, with dropped-event counts exposed
+                to the host.
+              </p>
+            </article>
+          </div>
           <a
+            class="link link-hover mt-3 inline-block text-xs"
             href="https://github.com/weluvabid/federated-module-runtime/blob/main/docs/architecture.md"
-          >
-            Read the architecture <span aria-hidden="true">↗</span>
-          </a>
+            target="_blank"
+            rel="noopener noreferrer"
+            >View Architecture and lifecycle model</a
+          >.
         </section>
       </main>
-
-      <footer class="site-footer">
-        <span>FEDERATED MODULE RUNTIME</span>
-        <span>OPEN SOURCE · MIT</span>
+      <footer
+        class="flex flex-wrap justify-between gap-3 border-t border-base-300 py-5 text-[10px] tracking-[0.08em] text-base-content/70"
+      >
+        <span>FEDERATED MODULE RUNTIME</span><span>OPEN SOURCE · MIT</span>
       </footer>
     </div>
     <script type="module" src="/src/main.ts"></script>

@@ -1,0 +1,14 @@
+:root {
+  color-scheme: light;
+  font-family: 'Atkinson Hyperlegible', Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  background: #fafaf8;
+  color: #20201e;
+  --af-background: #fafaf8;
+  --af-foreground: #20201e;
+  --af-card: #ffffff;
+  --af-muted: #f1f0ec;
+  --af-muted-foreground: #595959;
+  --af-border: #767676;
+}
