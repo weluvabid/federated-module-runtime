@@ -183,6 +183,11 @@ const packageContracts = {
     values: ['createESMModuleLoader'],
     types: ['ESMModuleLoaderOptions', 'ESMModuleSpecifier'],
   },
+  webpack: {
+    name: '@federated-module-runtime/webpack',
+    values: ['createWebpackModuleLoader'],
+    types: ['WebpackModuleLoaderOptions', 'WebpackRemoteContainer', 'WebpackRemoteModule'],
+  },
   opentelemetry: {
     name: '@federated-module-runtime/opentelemetry',
     values: ['instrumentRuntimeDiagnostics'],

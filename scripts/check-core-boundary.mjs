@@ -43,6 +43,14 @@ const workspacePackages = new Map([
     },
   ],
   [
+    '@federated-module-runtime/webpack',
+    {
+      directory: 'webpack',
+      dependencies: ['@federated-module-runtime/contracts'],
+      internalDevDependencies: [],
+    },
+  ],
+  [
     '@federated-module-runtime/opentelemetry',
     {
       directory: 'opentelemetry',

@@ -78,7 +78,11 @@ export default tseslint.config(
   {
     files: ['browser-tests/fixtures/**/*.js'],
     languageOptions: {
-      globals: { ...globals.browser },
+      globals: {
+        ...globals.browser,
+        __webpack_init_sharing__: 'readonly',
+        __webpack_share_scopes__: 'readonly',
+      },
     },
   },
   {
