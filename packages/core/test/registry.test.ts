@@ -20,6 +20,29 @@ const manifest = (version: number, artifactId = `catalog-${version}`): ModuleMan
 const version = (major: number) => ({ major, minor: 0, patch: 0 });
 
 describe('ModuleRegistry', () => {
+  it('keeps registry identity immutable at runtime', () => {
+    const registry = new ModuleRegistry({ id: 'checkout-app' });
+
+    expect(registry.id).toBe('checkout-app');
+    expect(Object.getOwnPropertyDescriptor(registry, 'id')).toEqual({
+      value: 'checkout-app',
+      enumerable: true,
+      writable: false,
+      configurable: false,
+    });
+    expect(Reflect.set(registry, 'id', 'other-registry')).toBe(false);
+    expect(() => Object.defineProperty(registry, 'id', { value: 'other-registry' })).toThrow(
+      TypeError,
+    );
+    expect(registry.snapshot().id).toBe('checkout-app@0');
+  });
+
+  it('rejects invalid registry identities', () => {
+    for (const id of ['', 'has spaces', 'x'.repeat(129), '-starts-with-hyphen']) {
+      expect(() => new ModuleRegistry({ id })).toThrow(FMRRuntimeError);
+    }
+  });
+
   it('registers versions, returns deterministic immutable snapshots and caches unchanged snapshots', () => {
     const registry = new ModuleRegistry({ id: 'checkout-app' });
 

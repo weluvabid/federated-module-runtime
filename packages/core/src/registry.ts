@@ -55,14 +55,19 @@ function compareManifestOrder(left: ModuleManifest, right: ModuleManifest): numb
  * snapshots are immutable and remain valid after subsequent mutations.
  */
 export class ModuleRegistry {
-  readonly id: string;
+  readonly id!: string;
   #modules = new Map<ModuleId, Map<string, ModuleManifest>>();
   #revision = 0;
   #snapshot: RegistrySnapshot | undefined;
 
   constructor(options: ModuleRegistryOptions) {
     assertRegistryId(options.id);
-    this.id = options.id;
+    Object.defineProperty(this, 'id', {
+      value: options.id,
+      enumerable: true,
+      writable: false,
+      configurable: false,
+    });
   }
 
   get revision(): number {
