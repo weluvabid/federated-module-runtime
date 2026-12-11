@@ -4,8 +4,9 @@ import type {
   ModuleManifest,
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
-import { createVueModuleAdapter, type VueModuleInstance } from '../src/index.js';
+import * as VueRuntime from 'vue';
 import type { Component } from 'vue';
+import { createVueModuleAdapter, type VueModuleInstance } from '../src/index.js';
 
 const manifest: ModuleManifest = {
   manifestVersion: 1,
@@ -31,7 +32,7 @@ const component: Component = { name: 'CatalogRoot' };
 
 describe('Vue DOM adapter', () => {
   it('exposes atomic mount capabilities and instantiates the module lifecycle', async () => {
-    const adapter = createVueModuleAdapter();
+    const adapter = createVueModuleAdapter({ runtime: VueRuntime });
     const instance: VueModuleInstance = {
       initialize: vi.fn(),
       dispose: vi.fn(),
@@ -47,8 +48,22 @@ describe('Vue DOM adapter', () => {
     expect(factory).toHaveBeenCalledWith(context);
   });
 
+  it('supports distinct adapter identities backed by explicitly supplied Vue runtimes', () => {
+    const first = createVueModuleAdapter({ id: 'vue-3-app-a', runtime: VueRuntime });
+    const second = createVueModuleAdapter({ id: 'vue-3-app-b', runtime: VueRuntime });
+
+    expect(first.id).toBe('vue-3-app-a');
+    expect(second.id).toBe('vue-3-app-b');
+    expect(() => createVueModuleAdapter({ runtime: undefined as never })).toThrow(
+      'requires a Vue runtime with createApp()',
+    );
+    expect(() => createVueModuleAdapter({ id: '  ', runtime: VueRuntime })).toThrow(
+      'id must be a non-empty string',
+    );
+  });
+
   it('rejects namespaces without the module factory', async () => {
-    const adapter = createVueModuleAdapter();
+    const adapter = createVueModuleAdapter({ runtime: VueRuntime });
 
     await expect(adapter.instantiate(loaded({}), context)).rejects.toThrow(
       'must export createFMRModule',
@@ -59,7 +74,7 @@ describe('Vue DOM adapter', () => {
   });
 
   it('rejects factories that do not return the complete lifecycle contract', async () => {
-    const adapter = createVueModuleAdapter();
+    const adapter = createVueModuleAdapter({ runtime: VueRuntime });
 
     await expect(
       adapter.instantiate(

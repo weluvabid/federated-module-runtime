@@ -12,6 +12,7 @@ import {
   ModuleLoaderRegistry,
   ModuleRegistry,
 } from '../packages/core/src/index.js';
+import * as SvelteRuntime from 'svelte';
 import { createSvelteModuleAdapter } from '../packages/svelte/src/index.js';
 import Catalog from './fixtures/svelte/Catalog.svelte';
 
@@ -125,7 +126,7 @@ export function start(document: Document = window.document): void {
 
   const adapters = new ModuleAdapterRegistry();
 
-  adapters.register(createSvelteModuleAdapter());
+  adapters.register(createSvelteModuleAdapter({ runtime: SvelteRuntime }));
 
   const runtime = new FMRRuntime({
     runtimeId: 'svelte-browser-host',

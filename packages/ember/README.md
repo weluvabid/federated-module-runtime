@@ -16,11 +16,14 @@ import { run } from '@ember/runloop';
 import { createEmberModuleAdapter } from '@federated-module-runtime/ember';
 
 adapters.register(createEmberModuleAdapter({ run }));
+// Use a distinct ID for each independently owned Ember integration.
+// adapters.register(createEmberModuleAdapter({ id: 'ember-app-b', run }));
 ```
 
-The adapter uses structural public API contracts and does not bundle a second Ember runtime.
-The host and remotes must resolve the same `ember-source` runtime; do not bundle independent Ember
-copies into individual federated modules.
+The adapter uses structural public API contracts and does not bundle an Ember runtime. Each adapter
+uses the run-loop bridge and ID supplied by its host integration. Use a distinct ID for each
+independently owned Ember integration; the Application supplied by each module must belong to that
+integration's Ember runtime.
 
 ## Module contract
 

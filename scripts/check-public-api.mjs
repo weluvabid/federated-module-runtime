@@ -203,13 +203,19 @@ const packageContracts = {
   vue: {
     name: '@federated-module-runtime/vue',
     values: ['createVueModuleAdapter'],
-    types: ['VueModuleFactory', 'VueModuleInstance', 'VueModuleNamespace'],
+    types: [
+      'VueModuleAdapterOptions',
+      'VueModuleFactory',
+      'VueModuleInstance',
+      'VueModuleNamespace',
+    ],
   },
   svelte: {
     name: '@federated-module-runtime/svelte',
     values: ['createSvelteModuleAdapter'],
     types: [
       'SvelteComponentDefinition',
+      'SvelteModuleAdapterOptions',
       'SvelteModuleFactory',
       'SvelteModuleInstance',
       'SvelteModuleNamespace',

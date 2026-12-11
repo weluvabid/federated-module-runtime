@@ -8,7 +8,20 @@ import type {
   PreparedMount,
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
-import { flushSync, mount, unmount, type Component } from 'svelte';
+import type { Component, flushSync, mount, unmount } from 'svelte';
+
+export interface SvelteModuleAdapterOptions {
+  /** Unique registry identity when multiple Svelte runtimes are registered. */
+  readonly id?: string;
+  /** The Svelte runtime paired with this adapter's module generations. */
+  readonly runtime: {
+    readonly flushSync: typeof flushSync;
+    readonly mount: typeof mount;
+    readonly unmount: typeof unmount;
+  };
+}
+
+type SvelteUnmount = SvelteModuleAdapterOptions['runtime']['unmount'];
 
 export type SvelteComponentDefinition = Component<never>;
 
@@ -33,6 +46,7 @@ interface SvelteMountRecord {
   readonly target: Element;
   readonly container: HTMLDivElement;
   readonly component: unknown;
+  readonly runtime: SvelteModuleAdapterOptions['runtime'];
   unmounted: boolean;
   unmountPromise: Promise<void> | undefined;
   state: 'prepared' | 'mounted' | 'retired' | 'aborted' | 'released';
@@ -104,7 +118,9 @@ async function unmountRecord(record: SvelteMountRecord): Promise<void> {
 
   if (pending === undefined) {
     pending = Promise.resolve()
-      .then(() => unmount(record.component as Parameters<typeof unmount>[0], { outro: false }))
+      .then(() =>
+        record.runtime.unmount(record.component as Parameters<SvelteUnmount>[0], { outro: false }),
+      )
       .then(() => {
         record.unmounted = true;
       });
@@ -130,9 +146,27 @@ async function unmountRecord(record: SvelteMountRecord): Promise<void> {
  * ordinary FMR lifecycle contract and returns a compiled Svelte 5 component from
  * `getComponent(context)`.
  */
-export function createSvelteModuleAdapter(): ModuleAdapter {
+export function createSvelteModuleAdapter(options: SvelteModuleAdapterOptions): ModuleAdapter {
+  if (
+    !isObject(options) ||
+    !isObject(options['runtime']) ||
+    typeof options['runtime']['mount'] !== 'function' ||
+    typeof options['runtime']['unmount'] !== 'function' ||
+    typeof options['runtime']['flushSync'] !== 'function'
+  ) {
+    throw new TypeError(
+      'Svelte adapter requires a Svelte runtime with mount(), unmount() and flushSync()',
+    );
+  }
+
+  const id = options.id ?? 'svelte-dom';
+
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new TypeError('Svelte adapter id must be a non-empty string');
+  }
+
   return {
-    id: 'svelte-dom',
+    id,
     contractVersion: 1,
     capabilities: Object.freeze({ mount: true, atomicReplacement: true }),
 
@@ -213,17 +247,19 @@ export function createSvelteModuleAdapter(): ModuleAdapter {
       let componentInstance: unknown;
 
       try {
-        componentInstance = mount(component as Component<Record<string, unknown>>, {
+        componentInstance = options.runtime.mount(component as Component<Record<string, unknown>>, {
           target: container,
           props,
           context: new Map(suppliedContext),
           intro: false,
         });
-        flushSync();
+        options.runtime.flushSync();
       } catch (error) {
         if (componentInstance !== undefined) {
           try {
-            await unmount(componentInstance as Parameters<typeof unmount>[0], { outro: false });
+            await options.runtime.unmount(componentInstance as Parameters<SvelteUnmount>[0], {
+              outro: false,
+            });
           } catch (cleanupError) {
             throw new AggregateError(
               [error, cleanupError],
@@ -239,6 +275,7 @@ export function createSvelteModuleAdapter(): ModuleAdapter {
         target: target.value,
         container,
         component: componentInstance,
+        runtime: options.runtime,
         unmounted: false,
         unmountPromise: undefined,
         state: 'prepared',

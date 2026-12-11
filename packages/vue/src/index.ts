@@ -8,7 +8,14 @@ import type {
   PreparedMount,
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
-import { createApp, type App, type Component } from 'vue';
+import type { App, Component, createApp } from 'vue';
+
+export interface VueModuleAdapterOptions {
+  /** Unique registry identity when multiple Vue runtimes are registered. */
+  readonly id?: string;
+  /** The Vue runtime paired with this adapter's module generations. */
+  readonly runtime: { readonly createApp: typeof createApp };
+}
 
 export interface VueModuleInstance extends ModuleInstance {
   /** Configure this generation's isolated Vue app (plugins, providers and app-level config). */
@@ -100,9 +107,25 @@ function unmount(record: VueMountRecord): void {
  * ordinary FMR lifecycle contract and returns a Vue root component from
  * `getRootComponent(context)`.
  */
-export function createVueModuleAdapter(): ModuleAdapter {
+export function createVueModuleAdapter(options: VueModuleAdapterOptions): ModuleAdapter {
+  if (
+    !isObject(options) ||
+    !isObject(options['runtime']) ||
+    typeof options['runtime']['createApp'] !== 'function'
+  ) {
+    throw new TypeError('Vue adapter requires a Vue runtime with createApp()');
+  }
+
+  const id = options.id ?? 'vue-dom';
+
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new TypeError('Vue adapter id must be a non-empty string');
+  }
+
+  const { createApp } = options.runtime;
+
   return {
-    id: 'vue-dom',
+    id,
     contractVersion: 1,
     capabilities: Object.freeze({ mount: true, atomicReplacement: true }),
 

@@ -1,3 +1,4 @@
+import * as SvelteRuntime from 'svelte';
 import Catalog from './Catalog.svelte';
 import {
   createSvelteModuleAdapter,
@@ -6,7 +7,7 @@ import {
 
 export const frameworkVersion = '5.60.2';
 
-export const adapter = createSvelteModuleAdapter();
+export const adapter = createSvelteModuleAdapter({ runtime: SvelteRuntime });
 
 export const namespace: SvelteModuleNamespace = {
   createFMRModule() {

@@ -9,8 +9,9 @@ pnpm add @federated-module-runtime/vue vue
 ```
 
 Vue is a peer dependency. The adapter supports Vue 3.5 and later within the Vue 3 major line.
-Federated builds must share `vue` as a singleton so the adapter and module use the same runtime
-instance for component setup, reactivity and lifecycle tracking.
+The host supplies the Vue runtime explicitly. Pass the exact runtime instance used to compile and
+create the module's components; this allows multiple Vue 3 versions to be registered without a
+singleton share requirement. Give each adapter a distinct `id` when registering more than one.
 
 ## Module contract
 
@@ -18,6 +19,7 @@ A loaded Vue module exports `createFMRModule(context)`. The returned instance im
 FMR lifecycle and provides `getRootComponent(context)`:
 
 ```ts
+import * as VueRuntime from 'vue';
 import { defineComponent, h, ref } from 'vue';
 import type { RuntimeContext } from '@federated-module-runtime/contracts';
 import type { VueModuleInstance } from '@federated-module-runtime/vue';
@@ -43,8 +45,10 @@ export function createFMRModule(): VueModuleInstance {
 }
 ```
 
-Register `createVueModuleAdapter()` in the host's `ModuleAdapterRegistry` and select `vue-dom` in
-module manifests.
+Register `createVueModuleAdapter({ runtime: VueRuntime })` in the host's `ModuleAdapterRegistry`
+and select the matching adapter ID in module manifests. For multiple Vue runtimes, create one
+adapter per runtime with a distinct ID, for example `createVueModuleAdapter({ id: 'vue-3.5',
+runtime: Vue35 })` and `createVueModuleAdapter({ id: 'vue-3.6', runtime: Vue36 })`.
 
 ## Lifecycle and publication
 

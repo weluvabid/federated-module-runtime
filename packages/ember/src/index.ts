@@ -41,6 +41,8 @@ export interface EmberModuleNamespace {
 }
 
 export interface EmberModuleAdapterOptions {
+  /** Unique registry identity when multiple Ember runtime integrations are registered. */
+  readonly id?: string;
   /**
    * Runs Ember destruction inside its run loop. Pass `run` from `@ember/runloop`.
    * Ember schedules object destruction at the end of a run loop.
@@ -192,10 +194,16 @@ export function createEmberModuleAdapter(options: EmberModuleAdapterOptions): Mo
     throw new TypeError('Ember adapter requires the Ember run-loop function');
   }
 
+  const id = options.id ?? 'ember-dom';
+
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new TypeError('Ember adapter id must be a non-empty string');
+  }
+
   const run = options.run;
 
   return {
-    id: 'ember-dom',
+    id,
     contractVersion: 1,
     capabilities: Object.freeze({ mount: true, atomicReplacement: true }),
 

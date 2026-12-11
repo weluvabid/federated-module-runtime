@@ -50,6 +50,16 @@ describe('Ember DOM adapter', () => {
     expect(factory).toHaveBeenCalledWith(context);
   });
 
+  it('supports distinct adapter identities for independently owned Ember integrations', () => {
+    const run = (callback: () => void) => callback();
+
+    expect(createEmberModuleAdapter({ id: 'ember-app-a', run }).id).toBe('ember-app-a');
+    expect(createEmberModuleAdapter({ id: 'ember-app-b', run }).id).toBe('ember-app-b');
+    expect(() => createEmberModuleAdapter({ id: '  ', run })).toThrow(
+      'id must be a non-empty string',
+    );
+  });
+
   it('requires an Ember run-loop bridge', () => {
     expect(() => createEmberModuleAdapter({ run: undefined as never })).toThrow(
       'requires the Ember run-loop function',

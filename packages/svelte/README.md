@@ -9,8 +9,9 @@ pnpm add @federated-module-runtime/svelte svelte
 ```
 
 Svelte is a peer dependency. The adapter supports Svelte 5 within the Svelte 5 major line.
-Federated builds must share `svelte` as a singleton so the adapter and module use the same runtime
-instance for component mounting, context and lifecycle tracking.
+The host supplies the Svelte runtime explicitly. Pass the exact runtime instance used to compile the
+module's components; this allows multiple Svelte 5 versions to be registered independently. Give
+each adapter a distinct `id` when registering more than one.
 
 ## Module contract
 
@@ -19,6 +20,7 @@ normal FMR lifecycle and provides `getComponent(context)`:
 
 ```ts
 import type { SvelteModuleInstance } from '@federated-module-runtime/svelte';
+import * as SvelteRuntime from 'svelte';
 import Catalog from './Catalog.svelte';
 
 export function createFMRModule(): SvelteModuleInstance {
@@ -43,8 +45,11 @@ and `getContext(context)` are optional synchronous providers. Props default to a
 context defaults to an empty map. The context map is copied before it is passed to Svelte, keeping
 the module's source map isolated from component mutations.
 
-Register `createSvelteModuleAdapter()` in the host's `ModuleAdapterRegistry` and select `svelte-dom`
-in module manifests.
+Register `createSvelteModuleAdapter({ runtime: SvelteRuntime })` in the host's
+`ModuleAdapterRegistry` and select the matching adapter ID in module manifests. For multiple Svelte
+runtimes, create one adapter per runtime with a distinct ID, for example
+`createSvelteModuleAdapter({ id: 'svelte-5.0', runtime: Svelte50 })` and
+`createSvelteModuleAdapter({ id: 'svelte-5.1', runtime: Svelte51 })`.
 
 ## Lifecycle and publication
 

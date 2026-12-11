@@ -4,6 +4,7 @@ import type {
   ModuleManifest,
   RuntimeContext,
 } from '@federated-module-runtime/contracts';
+import * as SvelteRuntime from 'svelte';
 import {
   createSvelteModuleAdapter,
   type SvelteComponentDefinition,
@@ -34,7 +35,7 @@ const component: SvelteComponentDefinition = () => ({});
 
 describe('Svelte DOM adapter', () => {
   it('exposes atomic mount capabilities and instantiates the module lifecycle', async () => {
-    const adapter = createSvelteModuleAdapter();
+    const adapter = createSvelteModuleAdapter({ runtime: SvelteRuntime });
     const instance: SvelteModuleInstance = {
       initialize: vi.fn(),
       dispose: vi.fn(),
@@ -50,8 +51,22 @@ describe('Svelte DOM adapter', () => {
     expect(factory).toHaveBeenCalledWith(context);
   });
 
+  it('supports distinct adapter identities backed by explicitly supplied Svelte runtimes', () => {
+    const first = createSvelteModuleAdapter({ id: 'svelte-5-app-a', runtime: SvelteRuntime });
+    const second = createSvelteModuleAdapter({ id: 'svelte-5-app-b', runtime: SvelteRuntime });
+
+    expect(first.id).toBe('svelte-5-app-a');
+    expect(second.id).toBe('svelte-5-app-b');
+    expect(() => createSvelteModuleAdapter({ runtime: undefined as never })).toThrow(
+      'requires a Svelte runtime',
+    );
+    expect(() => createSvelteModuleAdapter({ id: '  ', runtime: SvelteRuntime })).toThrow(
+      'id must be a non-empty string',
+    );
+  });
+
   it('rejects namespaces without the module factory', async () => {
-    const adapter = createSvelteModuleAdapter();
+    const adapter = createSvelteModuleAdapter({ runtime: SvelteRuntime });
 
     await expect(adapter.instantiate(loaded({}), context)).rejects.toThrow(
       'must export createFMRModule',
@@ -62,7 +77,7 @@ describe('Svelte DOM adapter', () => {
   });
 
   it('rejects factories that do not return the complete lifecycle contract', async () => {
-    const adapter = createSvelteModuleAdapter();
+    const adapter = createSvelteModuleAdapter({ runtime: SvelteRuntime });
 
     await expect(
       adapter.instantiate(

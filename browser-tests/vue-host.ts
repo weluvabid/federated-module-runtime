@@ -1,3 +1,4 @@
+import * as VueRuntime from 'vue';
 import { defineComponent, h, inject, onMounted, onUnmounted, ref } from 'vue';
 import type { App } from 'vue';
 import type {
@@ -164,7 +165,7 @@ export function start(document: Document = window.document): void {
 
   const adapters = new ModuleAdapterRegistry();
 
-  adapters.register(createVueModuleAdapter());
+  adapters.register(createVueModuleAdapter({ runtime: VueRuntime }));
 
   const runtime = new FMRRuntime({
     runtimeId: 'vue-browser-host',
