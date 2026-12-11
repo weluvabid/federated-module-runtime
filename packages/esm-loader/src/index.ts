@@ -94,8 +94,7 @@ export function createESMModuleLoader(options: ESMModuleLoaderOptions): ModuleLo
         throw error;
       }
 
-      // import() cannot be cancelled after evaluation starts. If cancellation wins while the
-      // platform is acquiring the module, do not publish its namespace to the runtime.
+      // Observe cancellation after import settles, before handing the namespace to FMR.
       throwIfAborted(signal);
 
       if (typeof namespace !== 'object' || namespace === null || Array.isArray(namespace)) {

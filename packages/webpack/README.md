@@ -1,11 +1,7 @@
-# FMR Webpack Module Federation loader
+# @federated-module-runtime/webpack
 
-Optional delivery integration for Webpack 5 Module Federation remote containers. The host owns
-remote script acquisition and provides the Webpack share scope; this package performs the
-container `init()` / `get()` protocol and returns the exposed module exports to FMR.
-
-It does not resolve FMR dependencies, instantiate modules, coordinate lifecycle, mount UI, or
-replace generations. Those responsibilities remain with FMR core and the selected adapter.
+Webpack 5 Module Federation remote-container integration for FMR. The loader runs the container
+`init()` and `get()` protocol and returns the exposed module exports to the selected adapter.
 
 ## Install
 
@@ -13,9 +9,12 @@ replace generations. Those responsibilities remain with FMR core and the selecte
 pnpm add @federated-module-runtime/webpack
 ```
 
-## Host setup
+Webpack is a host build-time dependency. The consuming host acquires the remote entry and provides
+the initialized Webpack runtime share-scope interface.
 
-The host resolves an artifact to an already-acquired remote container and its exposed module:
+## Register the loader
+
+The resolver connects an FMR manifest to a remote container and exposed module:
 
 ```ts
 import {
@@ -52,33 +51,23 @@ const webpackLoader = createWebpackModuleLoader({
 loaders.register(webpackLoader);
 ```
 
-`__webpack_share_scopes__` and `__webpack_init_sharing__` are provided by a Webpack-built host
-runtime; they are not globals supplied by this package. A non-Webpack host can provide a compatible
-share-scope object and omit `initializeSharing` when it has no host-side shared dependencies.
+`__webpack_share_scopes__` and `__webpack_init_sharing__` come from the Webpack-built host runtime.
+A host without Webpack-managed shared dependencies can provide a compatible share-scope object and
+omit `initializeSharing`.
 
-The host is responsible for loading the remote entry script and making its container available
-before FMR invokes the loader. The container must implement the Webpack 5 `init(shareScope)` and
-`get(exposedModule)` protocol.
+The host loads the remote entry script and makes its container available before FMR invokes the
+loader. The manifest selects the loader with `loader.id: 'webpack-mf'` and supplies `scope` and
+`exposedModule` in its options.
 
-## Initialization and concurrency
+## Container lifecycle
 
-- Host share-scope initialization is performed before remote container initialization.
-- Concurrent loads using the same share-scope object share one in-flight host initialization.
-  Later operations may call the host initializer again; Webpack's initializer is idempotent.
-- A remote container is initialized once and remains bound to the exact share-scope object used
-  for initialization. Concurrent loads share the in-flight initialization; rejected initialization
-  is evicted so a later load can retry. Reusing that container with a different share scope is
-  rejected, matching the Webpack container protocol.
-- Each load still calls `container.get(exposedModule)` and invokes the returned factory.
-- The returned exports object becomes `LoadedModule.value`; adapters interpret it.
-- The resolver receives the FMR `LoadRequest` and `AbortSignal`.
-- Cancellation is checked before resolution and after each asynchronous boundary. The Webpack
-  container protocol cannot be forcibly cancelled once initialization or acquisition has started;
-  a cancelled operation is prevented from publishing its exports to FMR.
+- Host share-scope initialization runs before remote container initialization.
+- Concurrent operations share in-flight share-scope and container initialization.
+- A container remains bound to the share-scope object used for its initialization.
+- Each load invokes `container.get(exposedModule)` and the returned factory.
+- The factory exports become `LoadedModule.value`, which the selected adapter interprets.
+- The resolver receives the FMR load request and cancellation signal.
 
-The host owns remote URL policy, script loading, CSP/CORS configuration, remote trust and the
-lifetime of the global container. Use immutable/versioned remote artifacts when replacement must
-acquire a distinct build.
-
-This package has no runtime dependency beyond `@federated-module-runtime/contracts`. Webpack is a
-host/build-time concern and is not bundled into the integration package.
+The host owns remote URL policy, script loading, CSP/CORS configuration, remote trust and the global
+container lifetime. Publish immutable remote artifacts when a replacement must acquire a distinct
+build.

@@ -1,8 +1,7 @@
-# FMR DOM integration
+# @federated-module-runtime/dom
 
-Framework-neutral browser DOM adapter for Federated Module Runtime. It provides a small integration
-boundary for modules that expose a DOM root element. It does not depend on React, Vue, Angular,
-Svelte, or any other UI framework.
+A framework-neutral browser adapter for modules that expose a DOM root element. FMR owns the module
+lifecycle while this adapter owns the root element and its publication into a host target.
 
 ## Install
 
@@ -12,13 +11,13 @@ pnpm add @federated-module-runtime/dom
 
 ## Module contract
 
-The loaded module namespace must export `createFMRModule(context)`. The factory returns a normal FMR
-lifecycle instance plus `getMountElement(context)`, which returns one detached `Element` owned by
-that module generation.
+The loaded module namespace exports `createFMRModule(context)`. The returned instance implements the
+standard FMR lifecycle and provides `getMountElement(context)`, which returns a detached `Element`
+for the current generation.
 
 ```ts
-import type { DOMModuleInstance } from '@federated-module-runtime/dom';
 import type { RuntimeContext } from '@federated-module-runtime/contracts';
+import type { DOMModuleInstance } from '@federated-module-runtime/dom';
 
 export function createFMRModule(_context: RuntimeContext): DOMModuleInstance {
   const root = document.createElement('section');
@@ -26,7 +25,7 @@ export function createFMRModule(_context: RuntimeContext): DOMModuleInstance {
 
   return {
     initialize() {},
-    getMountElement(_context) {
+    getMountElement() {
       return root;
     },
     dispose() {
@@ -39,7 +38,11 @@ export function createFMRModule(_context: RuntimeContext): DOMModuleInstance {
 ## Host setup
 
 ```ts
-import { FMRRuntime, ModuleAdapterRegistry } from '@federated-module-runtime/core';
+import {
+  FMRRuntime,
+  ModuleAdapterRegistry,
+  ModuleLoaderRegistry,
+} from '@federated-module-runtime/core';
 import { createDOMModuleAdapter } from '@federated-module-runtime/dom';
 
 const adapters = new ModuleAdapterRegistry();
@@ -56,44 +59,18 @@ await runtime.activate(plan, {
 
 The adapter ID is `browser-dom`; manifests select it with `adapter: { id: 'browser-dom' }`.
 
-## Mount and replacement semantics
+## Mount ownership and replacement
 
-- A mount target is an `Element`. The adapter appends the module's root element as a direct child;
-  unrelated host children are not replaced or cleared.
-- `getMountElement()` must return a detached element belonging to the same `ownerDocument` as the
-  target. An element cannot be mounted by two FMR generations at once.
-- The adapter advertises `atomicReplacement: true`. Replacement uses the DOM's synchronous
-  `replaceChild()` operation, so the old root remains in place if validation or the DOM operation
-  fails, and the new root replaces it in one DOM mutation.
-- The adapter returns the exact previous FMR mount handle as the retired handle. FMR releases the
-  detached old root only after ownership has transferred.
-- `releaseMount()` removes the root only if it is still a child of its original target. If external
-  code moved it elsewhere, release fails rather than removing a node from a parent the adapter does
-  not own. Restore it or detach it before retrying cleanup.
-- `abortMount()` is idempotent and does not publish or remove host content.
+- The mount target is an `Element`. The adapter appends the module root as a direct child and
+  preserves other host children.
+- The root must be detached and belong to the same `Document` as its target.
+- Each root has one adapter owner at a time.
+- The adapter advertises `atomicReplacement`. It publishes a replacement with one synchronous
+  `replaceChild()` operation and returns the exact previous mount handle for retirement.
+- `abortMount()` releases an unpublished prepared root. `releaseMount()` releases a published or
+  retired root from its original target.
+- The adapter validates root ownership before abort and release, keeping host-owned DOM outside its
+  lifecycle.
 
-The adapter uses only browser DOM APIs and FMR contracts. It has no runtime dependencies beyond the
-contracts package.
-
-## Real-browser integration tests
-
-The workspace includes a Playwright harness that exercises the adapter against native browser DOM
-implementations in Chromium, Firefox and WebKit. It covers custom-element connection callbacks,
-`MutationObserver` records, detached mount targets, serialized concurrent replacements, and
-recovery when external code moves an owned root.
-
-Install the workspace dependencies and browser binaries once:
-
-```sh
-pnpm install --frozen-lockfile
-pnpm exec playwright install chromium firefox webkit
-```
-
-Run the browser integration suite:
-
-```sh
-pnpm test:browser
-```
-
-The browser harness is test-only. Playwright and its browser binaries are not runtime dependencies
-of `@federated-module-runtime/dom` or `@federated-module-runtime/core`.
+The adapter ID, ownership rules and replacement contract are described in [FMR
+architecture](../../docs/architecture.md).

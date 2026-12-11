@@ -2,8 +2,8 @@ import type { ModuleId, ModuleLoader } from '@federated-module-runtime/contracts
 import { assertId, assertLoader, integrationError } from './integration-validation.js';
 
 /**
- * Registry for acquisition integrations. Duplicate IDs cannot silently replace an owner:
- * callers must unregister the current instance before registering a replacement.
+ * Registry for acquisition integrations. Each ID has one owner; unregister the current instance
+ * before registering a replacement.
  */
 export class ModuleLoaderRegistry {
   #loaders = new Map<string, ModuleLoader>();

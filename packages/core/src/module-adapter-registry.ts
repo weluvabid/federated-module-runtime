@@ -2,8 +2,8 @@ import type { ModuleAdapter, ModuleId } from '@federated-module-runtime/contract
 import { assertAdapter, assertId, integrationError } from './integration-validation.js';
 
 /**
- * Registry for framework adapters. Adapter ownership is explicit and duplicate IDs cannot
- * replace a live integration instance implicitly.
+ * Registry for framework adapters. Each ID has one owner; unregister the current instance before
+ * registering a replacement.
  */
 export class ModuleAdapterRegistry {
   #adapters = new Map<string, ModuleAdapter>();

@@ -1,13 +1,24 @@
-# FMR browser host example
+# Native ESM browser host
 
-A minimal browser host that composes the existing integrations:
+This example shows how a host composes FMR core with an artifact loader, a framework adapter and
+diagnostics.
 
-- `@federated-module-runtime/core` owns planning, lifecycle, generation ownership and diagnostics.
-- `@federated-module-runtime/esm-loader` resolves immutable artifact IDs to native ESM URLs.
-- `@federated-module-runtime/dom` owns DOM instantiation, mounting and atomic replacement.
-- `@federated-module-runtime/opentelemetry` bridges runtime events and decisions to the host's configured OpenTelemetry API provider.
+## What it demonstrates
 
-This is an integration example, not another runtime package or framework abstraction.
+1. Register two catalog releases in `ModuleRegistry`.
+2. Resolve a release through `createResolutionPlan()`.
+3. Acquire its artifact through the native ESM loader.
+4. Create and mount its DOM module through the DOM adapter.
+5. Replace release 1 with release 2 through an atomic DOM handoff.
+6. Observe lifecycle events and shut down the runtime.
+
+The host composes these packages:
+
+- `@federated-module-runtime/core` — planning, lifecycle, generation ownership and diagnostics.
+- `@federated-module-runtime/esm-loader` — artifact resolution and native ESM acquisition.
+- `@federated-module-runtime/dom` — DOM module instantiation, mount ownership and replacement.
+- `@federated-module-runtime/opentelemetry` — bridge from FMR diagnostics to the configured
+  OpenTelemetry API provider.
 
 ## Run
 
@@ -22,26 +33,29 @@ node examples/browser-host/server.mjs
 
 Open `http://127.0.0.1:4173/examples/browser-host/`.
 
-The host provides three operations:
+Use the controls to activate catalog release 1, replace it with release 2 and shut down the runtime.
+The page displays the mounted module and the runtime lifecycle event sequence.
 
-1. Activate catalog release 1 through the native ESM loader and DOM adapter.
-2. Replace it with release 2 using the adapter's atomic DOM handoff.
-3. Shut down the runtime, releasing the mounted generation and retaining read-only diagnostics.
+## Artifact resolution
+
+The example resolver maps the two artifact IDs to version-specific ESM specifiers. The first release
+uses a bare specifier resolved by the document's import map; the second uses an absolute URL. The
+sample manifest carries a format-valid placeholder digest. A deployed host supplies the digest
+produced by its artifact publishing pipeline and applies its release trust policy before resolving
+the executable specifier.
 
 ## OpenTelemetry
 
-The host attaches `instrumentRuntimeDiagnostics()` before activation. The integration uses the globally configured OpenTelemetry API provider. This example intentionally does not install an SDK or exporter: configure those in the consuming application. With no provider registered, the API's no-op implementation is used and runtime behavior is unchanged.
+The host attaches `instrumentRuntimeDiagnostics()` before activation. The bridge uses the globally
+configured OpenTelemetry API provider. Configure an SDK and exporter in the consuming application
+when spans should be exported. The host can also observe FMR records directly through
+`runtime.diagnostics.subscribe()`.
 
-## Artifact resolution and integrity
+## Browser tests
 
-The example resolver allowlists the two artifact IDs and maps them to immutable, version-specific ESM URLs relative to the host page. The sample manifests use placeholder integrity metadata because the native ESM loader does not independently verify downloaded bytes. A production host must publish immutable artifacts and enforce its integrity/trust policy in the deployment and resolution pipeline before making a specifier executable.
-
-## Browser validation
-
-The Playwright browser suite starts the built-in static server and exercises the real native ESM import path, FMR planner/runtime, DOM adapter, and OpenTelemetry bridge together:
+The Playwright suite exercises the native ESM import path, planner, runtime, DOM adapter,
+replacement and diagnostics bridge in Chromium, Firefox and WebKit:
 
 ```sh
 pnpm test:browser
 ```
-
-The static server uses Node's built-in HTTP and filesystem APIs; the example adds no runtime package dependency.

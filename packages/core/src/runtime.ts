@@ -358,7 +358,7 @@ export class FMRRuntime {
   /**
    * Retries retry-safe adapter cleanup for generations retired by a successful replacement.
    * Module disposal and resource callbacks remain one-shot; failures are retained and reported.
-   * A failed adapter release never rolls back the already-published new generation.
+   * The new generation remains current while retained adapter cleanup is retried.
    */
   async retryRetired(moduleId: ModuleId): Promise<readonly InstanceDisposalReport[]> {
     const leave = this.#enterOperation(true);
@@ -684,7 +684,7 @@ export class FMRRuntime {
   }
 
   /**
-   * Best-effort disposal in reverse activation order; one failure does not skip unrelated modules.
+   * Disposes modules in reverse activation order and continues across independent cleanup failures.
    */
   async disposeAll(): Promise<readonly InstanceDisposalReport[]> {
     const leave = this.#enterOperation(true);
@@ -737,9 +737,9 @@ export class FMRRuntime {
   }
 
   /**
-   * Permanently closes this runtime, aborts admitted work, waits for it to settle, then disposes
-   * active and retired generations. Concurrent callers share the same shutdown promise/report.
-   * Do not await shutdown from a module lifecycle hook; that hook is part of the quiescence barrier.
+   * Closes operation admission, aborts admitted work, waits for it to settle, then disposes active
+   * and retired generations. Concurrent callers share the same shutdown promise and report.
+   * Invoke shutdown from host-level orchestration after module lifecycle hooks have settled.
    */
   shutdown(): Promise<readonly InstanceDisposalReport[]> {
     if (this.#shutdownPromise !== undefined) {
@@ -1388,9 +1388,8 @@ export class FMRRuntime {
             this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
           }
         } else if (record && this.#records.getActive(moduleId) !== record) {
-          // A commit call returned but violated its result contract (or publication failed).
-          // Ownership is uncertain, so retain the staged record/token and its provider pins for
-          // explicit cleanup rather than pretending the previous mount can be restored.
+          // The adapter result or runtime publication left the ownership handoff incomplete.
+          // Retain the staged record, prepared token and provider pins for explicit cleanup.
           if (record.state !== 'failed') {
             this.#failRecord(record);
           }

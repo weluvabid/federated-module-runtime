@@ -1,10 +1,7 @@
-# FMR native ESM loader
+# @federated-module-runtime/esm-loader
 
-Optional delivery integration that resolves an FMR artifact to a native ECMAScript module specifier
-and acquires its module namespace through the platform's `import()` implementation.
-
-It does not load dependencies, instantiate modules, coordinate lifecycle, mount UI, or replace
-generations. Those responsibilities remain with FMR core and the selected adapter.
+Native ECMAScript module acquisition for FMR. The loader maps an artifact identity to a module
+specifier and returns the imported namespace to the selected adapter.
 
 ## Install
 
@@ -12,10 +9,10 @@ generations. Those responsibilities remain with FMR core and the selected adapte
 pnpm add @federated-module-runtime/esm-loader
 ```
 
-## Host setup
+## Register the loader
 
-The host owns artifact resolution. A common pattern is to store a versioned, immutable ESM URL in
-the manifest loader options:
+The host supplies the artifact resolver. A common setup reads an immutable specifier from the
+manifest:
 
 ```ts
 import { createESMModuleLoader } from '@federated-module-runtime/esm-loader';
@@ -35,53 +32,34 @@ const esmLoader = createESMModuleLoader({
 loaders.register(esmLoader);
 ```
 
-A manifest can then select the integration:
+A module manifest selects the loader and supplies its specifier:
 
 ```ts
 {
   loader: {
     id: 'native-esm',
     options: {
-      specifier: 'https://cdn.example.test/catalog/build-7/entry.js'
+      specifier: 'https://cdn.example.test/catalog/1.2.0/entry.js'
     }
   }
 }
 ```
 
-The resolver may instead use a deployment manifest, import-map key, content-addressed artifact
-catalog, Node `file:` URL, or another host-specific source. In browsers, the resolved module graph
-is subject to native CORS, CSP and import-map rules. Browser URL resolution should normally
-return an absolute URL. The loader accepts either a string specifier or a `URL` object.
+The resolver can map artifact IDs to deployment metadata, import-map keys, content-addressed URLs,
+Node `file:` URLs or other platform specifiers. Browser URLs should be absolute and follow the
+host's CORS, CSP and import-map configuration.
 
-## Acquisition and cancellation
+## Acquisition behavior
 
-- The resolver receives the complete `LoadRequest`, including artifact identity, operation ID and
-  generation, plus the operation `AbortSignal` so asynchronous host resolution can cancel its own
-  work.
-- The loader checks the `AbortSignal` before resolution, after resolution and after import.
-- If cancellation happens while `import()` is pending, the loader waits for the platform import to
-  settle and then refuses to publish the resulting namespace to FMR.
-- Native `import()` cannot be forcibly cancelled. Module evaluation and its top-level side effects
-  may already have happened before cancellation is observed.
-- The default importer is native `import()`. `importModule` can be supplied for tests or a
-  host-specific platform bridge; it must resolve to a module namespace object.
-- Module caching is delegated to the JavaScript platform. The loader does not maintain a second
-  cache or promise registry. Use immutable, versioned specifiers when a replacement must acquire a
-  distinct artifact; changing an artifact ID while reusing a cached specifier does not force the
-  platform to evaluate the module again.
+- The resolver receives the selected manifest, operation ID, generation and `AbortSignal`.
+- The loader checks cancellation before resolution, after resolution and after import.
+- The default importer is native `import()`. `importModule` can provide a host-specific importer or
+  a test implementation.
+- Module evaluation and caching follow the JavaScript platform's module loader. Use immutable,
+  versioned specifiers when a replacement needs a distinct artifact.
+- The imported namespace becomes `LoadedModule.value`; the selected adapter creates the FMR module
+  instance from it.
 
-The imported namespace is returned as `LoadedModule.value`. The selected adapter interprets it; the
-DOM adapter, for example, expects an exported `createFMRModule(context)` factory.
-
-## Integrity and trust boundary
-
-This integration delegates acquisition to native `import()` and does **not** independently verify
-`ArtifactIdentity.integrity`. Native dynamic import does not expose the fetched module bytes to this
-loader for an independent Subresource Integrity check. The host's resolver and deployment pipeline
-must provide the required artifact trust guarantees. If byte-level integrity verification is
-required before execution, use a loader/acquisition pipeline designed to verify bytes before they
-are executable; do not treat a separate fetch-then-import as proof of integrity because it creates a
-time-of-check/time-of-use gap and does not automatically cover transitive imports.
-
-This package has no runtime dependency beyond `@federated-module-runtime/contracts`. It uses the
-platform module loader rather than implementing a module cache, parser, bundler or dependency graph.
+The host resolves artifacts against its release catalog and applies its artifact trust policy before
+making a specifier executable. The manifest's `artifact.integrity` records the artifact digest used
+by that policy.

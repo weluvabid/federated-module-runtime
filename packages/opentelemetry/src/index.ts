@@ -77,8 +77,8 @@ function decisionAttributes(
 /**
  * Exports FMR lifecycle events and runtime decisions as completed OpenTelemetry spans.
  *
- * This function intentionally uses only the OpenTelemetry API. The host owns SDK/provider and
- * exporter configuration. Call the returned function to unsubscribe both listeners.
+ * The host supplies SDK, provider and exporter configuration. The returned function unsubscribes
+ * both diagnostic listeners.
  */
 export function instrumentRuntimeDiagnostics(
   diagnostics: RuntimeDiagnostics,

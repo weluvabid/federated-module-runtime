@@ -314,7 +314,7 @@ function base64DecodedLength(value: string): number {
   return (value.length * 3) / 4 - padding;
 }
 
-/** Validates, copies and deeply freezes a manifest so caller mutation cannot alter registry state. */
+/** Validates, copies and deeply freezes a manifest before registry storage. */
 export function normalizeManifest(input: unknown): ModuleManifest {
   try {
     return normalizeManifestUnsafe(input);

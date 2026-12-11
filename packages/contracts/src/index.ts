@@ -17,7 +17,7 @@ export type InstanceId = string;
 export type RuntimeId = string;
 export type Generation = number;
 
-/** A release version. Build metadata is intentionally represented by artifact identity. */
+/** A release version. Artifact identity carries build-specific metadata. */
 export interface SemanticVersion {
   readonly major: number;
   readonly minor: number;
@@ -67,17 +67,17 @@ export interface CapabilityDeclaration {
   readonly version: SemanticVersion;
 }
 
-/** Opaque runtime value. FMR validates its declared identity/version but never interprets it. */
+/** Runtime value supplied by a resolved capability provider. The consuming module interprets it. */
 export interface CapabilityBinding extends CapabilityDeclaration {
   readonly value: unknown;
 }
 
 export interface CapabilityAccess {
-  /** Returns only a capability explicitly resolved and granted to this module. */
+  /** Returns the capability resolved and granted to this module. */
   get(id: CapabilityId): CapabilityBinding | undefined;
 }
 
-/** Static, JSON-serializable declaration. No executable callbacks belong in a manifest. */
+/** Static, JSON-serializable module declaration. */
 export interface ModuleManifest {
   readonly manifestVersion: 1;
   readonly contractVersion: 1;
@@ -262,13 +262,13 @@ export interface ModuleInstance {
   prepare?(context: RuntimeContext): void | Promise<void>;
   update?(update: ModuleUpdate, context: RuntimeContext): void | Promise<void>;
   /**
-   * Invoked at most once per generation with a fresh cleanup signal; failed disposal is retained
-   * in runtime diagnostics.
+   * Runs once per generation with a fresh cleanup signal. Disposal failures remain in runtime
+   * diagnostics.
    */
   dispose(context: RuntimeContext): void | Promise<void>;
 }
 
-/** Opaque adapter-owned token for a staged, not-yet-published mount. */
+/** Opaque adapter-owned token for a staged mount awaiting publication. */
 export interface PreparedMount {
   readonly value: unknown;
 }
@@ -301,12 +301,11 @@ interface ModuleAdapterBase {
 /**
  * Framework-specific translation and bounded mount primitives.
  *
- * `prepareMount()` must be side-effect isolated until commit; if it rejects, it must leave no
- * externally published mount behind. For adapters advertising `atomicReplacement`, a successful
- * `commitMount(prepared, previous)` must atomically publish `active` and retire the exact
- * `previous` handle (returned as `retired`). If commit rejects, the previous handle must remain
- * active and the prepared token must remain abortable. FMR relies on these guarantees to preserve
- * the old generation when staging or commit fails.
+ * `prepareMount()` stages a mount in adapter-owned state. Publication happens during commit, so a
+ * rejected preparation leaves the host target unchanged. Adapters advertising
+ * `atomicReplacement` publish the new handle and retire the exact previous handle in one handoff.
+ * A rejected commit preserves the previous handle and leaves the prepared token available to
+ * `abortMount()`.
  */
 export type ModuleAdapter =
   | (ModuleAdapterBase & {
@@ -328,9 +327,9 @@ export type ModuleAdapter =
         previous: undefined,
         context: RuntimeContext,
       ): MountCommitResult | Promise<MountCommitResult>;
-      /** Must be safe to retry after rejection; FMR retains the prepared token until success. */
+      /** Make cleanup idempotent so FMR can retry the prepared token after a rejected attempt. */
       abortMount(prepared: PreparedMount, context: RuntimeContext): void | Promise<void>;
-      /** Must be safe to retry after rejection; FMR retains ownership until success. */
+      /** Make cleanup idempotent so FMR can retry the mounted handle after a rejected attempt. */
       releaseMount(mounted: MountedHandle, context: RuntimeContext): void | Promise<void>;
     })
   | (ModuleAdapterBase & {
@@ -341,21 +340,21 @@ export type ModuleAdapter =
         context: RuntimeContext,
       ): PreparedMount | Promise<PreparedMount>;
       /**
-       * With `atomicReplacement`, commit is all-or-nothing: rejection leaves `previous` active;
-       * success returns that exact handle as `retired`.
+       * With `atomicReplacement`, commit publishes the new handle and retires the exact
+       * `previous` handle as one handoff.
        */
       commitMount(
         prepared: PreparedMount,
         previous: MountedHandle | undefined,
         context: RuntimeContext,
       ): MountCommitResult | Promise<MountCommitResult>;
-      /** Must be safe to retry after rejection; FMR retains the prepared token until success. */
+      /** Make cleanup idempotent so FMR can retry the prepared token after a rejected attempt. */
       abortMount(prepared: PreparedMount, context: RuntimeContext): void | Promise<void>;
-      /** Must be safe to retry after rejection; FMR retains ownership until success. */
+      /** Make cleanup idempotent so FMR can retry the mounted handle after a rejected attempt. */
       releaseMount(mounted: MountedHandle, context: RuntimeContext): void | Promise<void>;
     });
 
-/** Acquisition only. It must not resolve dependencies or orchestrate lifecycle. */
+/** Acquires the artifact selected by the planner and returns its module namespace. */
 export interface ModuleLoader {
   readonly id: LoaderId;
   readonly contractVersion: 1;
@@ -416,7 +415,7 @@ export interface RuntimeError {
 export type RuntimeOperationOutcome = 'success' | 'failure' | 'cancelled';
 
 export interface RuntimeEvent {
-  /** Monotonic within this runtime instance; timestamps are not an ordering primitive. */
+  /** Monotonic within this runtime instance; sequence numbers establish event order. */
   readonly runtimeId: RuntimeId;
   readonly sequence: number;
   readonly traceId: TraceId;
@@ -429,7 +428,7 @@ export interface RuntimeEvent {
   readonly operation: string;
   readonly phase: string;
   readonly outcome: RuntimeOperationOutcome;
-  /** Wall-clock epoch milliseconds; never use this field to establish event order. */
+  /** Wall-clock epoch milliseconds; sequence numbers establish event order. */
   readonly timestamp: number;
   readonly durationMs?: number;
   readonly error?: RuntimeError;
@@ -451,9 +450,9 @@ export interface RuntimeDecision {
 export interface ModuleCleanupSnapshot {
   /** Adapter-owned mount state retained by the runtime. */
   readonly mount: 'none' | 'prepared' | 'published';
-  /** Module disposal is deliberately one-shot after invocation. */
+  /** Module disposal is invoked once for the generation. */
   readonly module: 'pending' | 'disposed' | 'failed';
-  /** Resource cleanup is deliberately one-shot after invocation. */
+  /** Each registered resource cleanup is invoked once. */
   readonly resources: 'pending' | 'disposed' | 'failed';
   /** True only while retry-safe adapter cleanup still owns a token or handle. */
   readonly retryable: boolean;
@@ -489,7 +488,7 @@ export interface RuntimeTrace {
   readonly decisions: readonly RuntimeDecision[];
 }
 
-/** Read-only diagnostics surface. It must never expose runtime mutation methods. */
+/** Read-only access to runtime events, decisions, snapshots and traces. */
 export interface RuntimeDiagnostics {
   subscribe(listener: (event: RuntimeEvent) => void): () => void;
   subscribeDecisions(listener: (decision: RuntimeDecision) => void): () => void;

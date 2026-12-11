@@ -22,7 +22,7 @@ export interface RuntimeDiagnosticsOptions {
   readonly now: () => number;
 }
 
-/** Bounded, read-only diagnostics storage. Listener failures never escape into lifecycle work. */
+/** Bounded, read-only diagnostics storage. Listener errors are isolated from lifecycle work. */
 export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
   readonly #runtimeId: string;
   readonly #maxEvents: number;
@@ -96,7 +96,7 @@ export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
       try {
         listener(event);
       } catch {
-        // Diagnostics are observational and must never affect module lifecycle.
+        // Keep diagnostics listener errors outside module lifecycle execution.
       }
     }
 
@@ -130,7 +130,7 @@ export class RuntimeDiagnosticsStore implements RuntimeDiagnostics {
       try {
         listener(decision);
       } catch {
-        // Diagnostics are observational and must never affect lifecycle work.
+        // Keep diagnostics listener errors outside lifecycle execution.
       }
     }
 

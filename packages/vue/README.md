@@ -1,6 +1,7 @@
 # @federated-module-runtime/vue
 
-Vue 3 DOM lifecycle adapter for Federated Module Runtime (FMR).
+Vue 3 DOM lifecycle integration for FMR. Each module generation receives its own Vue application,
+and the adapter coordinates its preparation, publication and teardown.
 
 ## Install
 
@@ -8,15 +9,12 @@ Vue 3 DOM lifecycle adapter for Federated Module Runtime (FMR).
 pnpm add @federated-module-runtime/vue vue
 ```
 
-Vue is a peer dependency. The adapter supports Vue 3.5 and later within the Vue 3 major line.
-The host supplies the Vue runtime explicitly. Pass the exact runtime instance used to compile and
-create the module's components; this allows multiple Vue 3 versions to be registered without a
-singleton share requirement. Give each adapter a distinct `id` when registering more than one.
+Vue is a peer dependency. The adapter supports Vue `>=3.4.0 <4`.
 
 ## Module contract
 
-A loaded Vue module exports `createFMRModule(context)`. The returned instance implements the normal
-FMR lifecycle and provides `getRootComponent(context)`:
+A loaded module exports `createFMRModule(context)`. Its instance implements the FMR lifecycle and
+provides `getRootComponent(context)`.
 
 ```ts
 import * as VueRuntime from 'vue';
@@ -28,7 +26,7 @@ export function createFMRModule(): VueModuleInstance {
   return {
     initialize() {},
     dispose() {},
-    configureApp(app, _context) {
+    configureApp(app) {
       app.provide('catalog-label', 'Catalog');
     },
     getRootComponent(_context: RuntimeContext) {
@@ -45,34 +43,40 @@ export function createFMRModule(): VueModuleInstance {
 }
 ```
 
-Register `createVueModuleAdapter({ runtime: VueRuntime })` in the host's `ModuleAdapterRegistry`
-and select the matching adapter ID in module manifests. For multiple Vue runtimes, create one
-adapter per runtime with a distinct ID, for example `createVueModuleAdapter({ id: 'vue-3.5',
-runtime: Vue35 })` and `createVueModuleAdapter({ id: 'vue-3.6', runtime: Vue36 })`.
+`configureApp(app, context)` is optional and configures the generation's Vue app with plugins,
+providers or app-level settings. `getRootComponent(context)` returns the root component
+synchronously.
 
-## Lifecycle and publication
+## Register the adapter
 
-- `configureApp(app, context)`, when present, runs during mount preparation before the Vue app is
-  mounted. It must be synchronous. `getRootComponent(context)` is then evaluated and must
-  synchronously return a Vue component. Component setup and rendering occur when the adapter mounts
-  the Vue app into a detached, adapter-owned container.
-- Vue `onMounted` hooks may run while that container is detached, before FMR publishes it into the
-  host target. This is the framework's native mount lifecycle occurring during FMR preparation; it
-  does not change FMR's prepare/commit contract.
-- A successful commit publishes the container with one synchronous DOM append or `replaceChild`
-  operation. The previous generation remains published if preparation or commit validation fails.
-- `abortMount()` unmounts an unpublished Vue app. `releaseMount()` unmounts a published or retired
-  app and removes its container only when it remains owned by the original target.
-- Vue `onUnmounted` hooks run as part of app teardown. Cleanup failures propagate to FMR's normal
-  disposal reporting path.
+Pass the Vue runtime used by the module's components:
 
-The adapter owns its Vue app and wrapper container. Modules must not move that container or mount
-another app into it.
+```ts
+import * as VueRuntime from 'vue';
+import { createVueModuleAdapter } from '@federated-module-runtime/vue';
 
-## Browser integration tests
-
-The workspace includes a Playwright fixture for Chromium, Firefox and WebKit. Run it with:
-
-```sh
-pnpm test:browser
+adapters.register(createVueModuleAdapter({ runtime: VueRuntime }));
 ```
+
+For multiple Vue runtimes, create one adapter per runtime with a distinct ID:
+
+```ts
+adapters.register(createVueModuleAdapter({ id: 'vue-3.4', runtime: Vue34 }));
+adapters.register(createVueModuleAdapter({ id: 'vue-3.5', runtime: Vue35 }));
+```
+
+Select the matching adapter ID in each module manifest. Each adapter and its module components use
+the same Vue runtime dependency graph.
+
+## Mount lifecycle
+
+1. `prepareMount()` creates a Vue app, applies `configureApp()` and mounts it into a detached
+   container.
+2. Vue component setup and `onMounted` hooks run during preparation.
+3. `commitMount()` publishes the container with one synchronous DOM append or `replaceChild()`
+   operation.
+4. `abortMount()` unmounts an unpublished app. `releaseMount()` unmounts a published or retired app
+   and releases its container.
+
+The adapter owns the Vue app and wrapper container. The module owns its component behavior and
+module resources.
