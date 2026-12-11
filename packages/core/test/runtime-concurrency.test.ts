@@ -48,6 +48,21 @@ describe('RuntimeConcurrencyCoordinator', () => {
     expect(secondStarted).toBe(true);
   });
 
+  it('releases a module lock after a rejected operation so later work can proceed', async () => {
+    const runtime = coordinator();
+    const failure = new Error('operation failed');
+
+    await expect(
+      runtime.withModuleLock('module-a', async () => {
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+
+    await expect(runtime.withModuleLock('module-a', async () => 'recovered')).resolves.toBe(
+      'recovered',
+    );
+  });
+
   it('waits for all admitted operations and makes leave idempotent', async () => {
     const runtime = coordinator();
     const release = runtime.enterOperation();
