@@ -113,6 +113,40 @@ describe('Vue DOM adapter', () => {
     expect(app.unmount).toHaveBeenCalledOnce();
   });
 
+  it('preserves mount and cleanup failures when detached-app cleanup also throws', async () => {
+    const mountError = new Error('mount failed');
+    const cleanupError = new Error('unmount failed');
+    const app = {
+      mount: vi.fn(() => {
+        throw mountError;
+      }),
+      unmount: vi.fn(() => {
+        throw cleanupError;
+      }),
+    };
+    const adapter = createVueModuleAdapter({
+      runtime: { createApp: vi.fn(() => app) } as unknown as typeof VueRuntime,
+    });
+
+    assertAtomicMountAdapter(adapter);
+    const { target, element } = createFakeMountTarget();
+    const instance: VueModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getRootComponent: vi.fn(() => component),
+    };
+
+    const failure = await Promise.resolve(adapter.prepareMount(instance, target, context)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([mountError, cleanupError]);
+    expect(app.unmount).toHaveBeenCalledOnce();
+    expect(element.children).toHaveLength(0);
+  });
+
   it('retains prepared-app ownership when abort cleanup fails and permits retry', async () => {
     const app = {
       mount: vi.fn(),

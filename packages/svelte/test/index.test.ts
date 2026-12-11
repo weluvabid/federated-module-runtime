@@ -117,6 +117,38 @@ describe('Svelte DOM adapter', () => {
     expect(runtime.unmount).toHaveBeenCalledOnce();
   });
 
+  it('preserves flush and cleanup failures when detached-component cleanup rejects', async () => {
+    const flushError = new Error('flush failed');
+    const cleanupError = new Error('unmount failed');
+    const componentInstance = {};
+    const runtime = {
+      mount: vi.fn(() => componentInstance),
+      unmount: vi.fn().mockRejectedValue(cleanupError),
+      flushSync: vi.fn(() => {
+        throw flushError;
+      }),
+    } as unknown as SvelteModuleAdapterOptions['runtime'];
+    const adapter = createSvelteModuleAdapter({ runtime });
+
+    assertAtomicMountAdapter(adapter);
+    const { target, element } = createFakeMountTarget();
+    const instance: SvelteModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getComponent: vi.fn(() => component),
+    };
+
+    const failure = await Promise.resolve(adapter.prepareMount(instance, target, context)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([flushError, cleanupError]);
+    expect(runtime.unmount).toHaveBeenCalledOnce();
+    expect(element.children).toHaveLength(0);
+  });
+
   it('deduplicates concurrent abort cleanup and allows retry after unmount rejects', async () => {
     const unmountError = new Error('unmount failed');
     const runtime = {

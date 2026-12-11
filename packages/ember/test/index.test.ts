@@ -113,6 +113,36 @@ describe('Ember DOM adapter', () => {
     expect(application.destroy).toHaveBeenCalledOnce();
   });
 
+  it('preserves boot and cleanup failures when application destruction also throws', async () => {
+    const bootError = new Error('boot failed');
+    const cleanupError = new Error('application destroy failed');
+    const application = {
+      destroy: vi.fn(() => {
+        throw cleanupError;
+      }),
+      visit: vi.fn().mockRejectedValue(bootError),
+    };
+    const adapter = createEmberModuleAdapter({ run: (callback) => callback() });
+
+    assertAtomicMountAdapter(adapter);
+    const { target, element } = createFakeMountTarget();
+    const instance: EmberModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      getApplication: vi.fn(() => application),
+    };
+
+    const failure = await Promise.resolve(adapter.prepareMount(instance, target, context)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([bootError, cleanupError]);
+    expect(application.destroy).toHaveBeenCalledOnce();
+    expect(element.children).toHaveLength(0);
+  });
+
   it('retries only the unfinished Ember destruction step after cleanup fails', async () => {
     const cleanupError = new Error('application destroy failed');
     const applicationInstance = { destroy: vi.fn() };

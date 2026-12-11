@@ -117,6 +117,45 @@ describe('React DOM adapter', () => {
     expect(root.unmount).toHaveBeenCalledOnce();
   });
 
+  it('preserves render and cleanup failures when detached-root cleanup also throws', async () => {
+    const renderError = new Error('render failed');
+    const cleanupError = new Error('unmount failed');
+    const root = {
+      render: vi.fn(() => {
+        throw renderError;
+      }),
+      unmount: vi.fn(() => {
+        throw cleanupError;
+      }),
+    };
+    const adapter = createReactModuleAdapter({
+      runtime: {
+        createRoot: vi.fn(() => root),
+        flushSync<T>(callback: () => T): T {
+          return callback();
+        },
+      },
+    });
+
+    assertAtomicMountAdapter(adapter);
+    const { target, element } = createFakeMountTarget();
+    const instance: ReactModuleInstance = {
+      initialize: vi.fn(),
+      dispose: vi.fn(),
+      render: vi.fn(() => null),
+    };
+
+    const failure = await Promise.resolve(adapter.prepareMount(instance, target, context)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([renderError, cleanupError]);
+    expect(root.unmount).toHaveBeenCalledOnce();
+    expect(element.children).toHaveLength(0);
+  });
+
   it('retains prepared-root ownership when abort cleanup fails and permits retry', async () => {
     const root = {
       render: vi.fn(),
