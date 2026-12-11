@@ -8,13 +8,11 @@ import type {
   InstanceDisposalReport,
   ModuleAdapter,
   ModuleId,
-  ModuleInstance,
   ModuleInstanceSnapshot,
   ModuleLifecycleState,
   ModuleUpdate,
   MountCommitResult,
   MountTarget,
-  PreparedMount,
   ResolvedModule,
   ResolvedPlan,
   ResourceCleanupContext,
@@ -30,8 +28,10 @@ import { FMRRuntimeError } from './errors.js';
 import type { ModuleAdapterRegistry, ModuleLoaderRegistry } from './integrations.js';
 import { instantiateModule, loadModule } from './integrations.js';
 import { ModuleResourceScope } from './resources.js';
-import { satisfiesVersionRange, validateSemanticVersion, versionToString } from './semver.js';
+import { validateSemanticVersion, versionToString } from './semver.js';
 import { RuntimeDiagnosticsStore } from './diagnostics.js';
+import { RuntimeCapabilityManager } from './runtime-capabilities.js';
+import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 
 export interface FMRRuntimeOptions {
   readonly runtimeId: string;
@@ -64,30 +64,6 @@ type MountableAdapter = Extract<ModuleAdapter, { readonly capabilities: { readon
 
 function isMountableAdapter(adapter: ModuleAdapter): adapter is MountableAdapter {
   return adapter.capabilities.mount;
-}
-
-interface RuntimeInstanceRecord {
-  readonly manifest: ResolvedModule['manifest'];
-  readonly instanceId: string;
-  readonly generation: Generation;
-  readonly controller: AbortController;
-  readonly resources: ModuleResourceScope;
-  readonly context: RuntimeContext;
-  readonly instance: ModuleInstance;
-  readonly adapter: ModuleAdapter;
-  readonly capabilities: Map<CapabilityId, CapabilityBinding>;
-  readonly providerIds: readonly ModuleId[];
-  state: ModuleLifecycleState;
-  moduleDisposeAttempted: boolean;
-  moduleDisposed: boolean;
-  moduleDisposeFailure?: InstanceDisposalFailure;
-  resourceReport?: Awaited<ReturnType<ModuleResourceScope['dispose']>>;
-  mountReleaseFailure?: InstanceDisposalFailure;
-  /** Provider pin owner for an uncollected retired generation. */
-  pinOwnerId?: ModuleId;
-  preparedMount?: PreparedMount;
-  mountTarget?: MountTarget;
-  mountedHandle?: { readonly value: unknown };
 }
 
 const TRANSITIONS: Readonly<Record<ModuleLifecycleState, readonly ModuleLifecycleState[]>> = {
@@ -173,12 +149,10 @@ function validatePositiveInteger(value: number, label: string): void {
 export class FMRRuntime {
   readonly runtimeId: string;
   readonly diagnostics: RuntimeDiagnostics;
-  readonly #loaders: ModuleLoaderRegistry;
-  readonly #adapters: ModuleAdapterRegistry;
-  readonly #hostCapabilities = new Map<CapabilityId, CapabilityBinding>();
+  readonly #capabilityManager: RuntimeCapabilityManager;
+  readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
   readonly #retiredInstances = new Map<ModuleId, RuntimeInstanceRecord[]>();
-  readonly #dependents = new Map<ModuleId, Set<ModuleId>>();
   readonly #generations = new Map<ModuleId, number>();
   readonly #controllers = new Map<ModuleId, AbortController>();
   readonly #replacementControllers = new Map<ModuleId, AbortController>();
@@ -203,8 +177,13 @@ export class FMRRuntime {
     }
 
     this.runtimeId = options.runtimeId;
-    this.#loaders = options.loaders;
-    this.#adapters = options.adapters;
+    this.#capabilityManager = new RuntimeCapabilityManager({
+      loaders: options.loaders,
+      adapters: options.adapters,
+      getInstance: (moduleId) => this.#instances.get(moduleId),
+      isDisposeRequested: (moduleId) => this.#disposeRequested.has(moduleId),
+      createError: (code, message, moduleId) => runtimeError(code, 'runtime', message, moduleId),
+    });
     this.#idFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
     this.#now = options.now ?? Date.now;
     this.#monotonicNow = options.monotonicNow ?? (() => globalThis.performance.now());
@@ -216,7 +195,7 @@ export class FMRRuntime {
     validatePositiveInteger(maxTraces, 'maxTraces');
 
     for (const binding of options.hostCapabilities ?? []) {
-      this.#registerHostCapability(binding);
+      this.#capabilityManager.registerHostCapability(binding);
     }
 
     this.#diagnosticsStore = new RuntimeDiagnosticsStore({
@@ -226,6 +205,11 @@ export class FMRRuntime {
       now: this.#now,
     });
     this.diagnostics = this.#diagnosticsStore;
+    this.#recordLifecycle = new RuntimeRecordLifecycle({
+      setState: (record, next) => this.#setState(record, next),
+      failPartialMount: (record) => this.#failPartialMount(record),
+      emit: (...args) => this.#emit(...args),
+    });
   }
 
   /**
@@ -355,10 +339,14 @@ export class FMRRuntime {
           this.#failRecord(record);
         }
 
-        const complete = await this.#cleanupFailedActivation(record, traceId, operationId);
+        const complete = await this.#recordLifecycle.cleanupFailedActivation(
+          record,
+          traceId,
+          operationId,
+        );
 
         if (complete && record.pinOwnerId) {
-          this.#releaseProviderPins(record.pinOwnerId, record.providerIds);
+          this.#capabilityManager.releaseProviderPins(record.pinOwnerId, record.providerIds);
           delete record.pinOwnerId;
         }
 
@@ -434,7 +422,7 @@ export class FMRRuntime {
       this.#emit(traceId, operationId, moduleId, record, 'mount', 'start', 'success');
 
       try {
-        await this.#mountRecord(record, target);
+        await this.#recordLifecycle.mountRecord(record, target);
         this.#emit(
           traceId,
           operationId,
@@ -623,15 +611,13 @@ export class FMRRuntime {
   }
 
   async #dispose(moduleId: ModuleId): Promise<InstanceDisposalReport> {
-    const dependents = this.#dependents.get(moduleId);
+    const dependents = this.#capabilityManager.getDependents(moduleId);
 
-    if (dependents && dependents.size > 0) {
+    if (dependents.length > 0) {
       throw runtimeError(
         'INVALID_TRANSITION',
         'runtime',
-        `cannot dispose '${moduleId}' while active dependents remain: ${[...dependents]
-          .sort()
-          .join(', ')}`,
+        `cannot dispose '${moduleId}' while active dependents remain: ${dependents.join(', ')}`,
         moduleId,
         undefined,
         'dependency-ownership',
@@ -773,7 +759,7 @@ export class FMRRuntime {
       if (failures.length === 0) {
         this.#setState(record, 'disposed');
         this.#instances.delete(moduleId);
-        this.#releaseProviderPins(moduleId, record.providerIds);
+        this.#capabilityManager.releaseProviderPins(moduleId, record.providerIds);
 
         if (this.#controllers.get(moduleId) === record.controller) {
           this.#controllers.delete(moduleId);
@@ -1005,7 +991,7 @@ export class FMRRuntime {
           }
 
           if (target && active.state === 'ready') {
-            await this.#mountRecord(active, target);
+            await this.#recordLifecycle.mountRecord(active, target);
           } else if (target && active.mountTarget?.id !== target.id) {
             throw runtimeError(
               'INVALID_TRANSITION',
@@ -1056,10 +1042,10 @@ export class FMRRuntime {
       let integrationsProviderIds: readonly ModuleId[] = Object.freeze([]);
 
       try {
-        const integrations = this.#resolveCapabilities(resolved);
+        const integrations = this.#capabilityManager.resolve(resolved);
 
         integrationsProviderIds = integrations.providerIds;
-        this.#acquireProviderPins(moduleId, integrationsProviderIds);
+        this.#capabilityManager.acquireProviderPins(moduleId, integrationsProviderIds);
         const loadStartedAt = this.#monotonicNow();
         const loaded = await loadModule(
           integrations.loader,
@@ -1259,7 +1245,7 @@ export class FMRRuntime {
         if (target) {
           const mountStartedAt = this.#monotonicNow();
 
-          await this.#mountRecord(record, target);
+          await this.#recordLifecycle.mountRecord(record, target);
           this.#emit(
             traceId,
             operationId,
@@ -1313,7 +1299,11 @@ export class FMRRuntime {
             this.#failRecord(record);
           }
 
-          cleanupComplete = await this.#cleanupFailedActivation(record, traceId, operationId);
+          cleanupComplete = await this.#recordLifecycle.cleanupFailedActivation(
+            record,
+            traceId,
+            operationId,
+          );
 
           if (cleanupComplete && this.#instances.get(moduleId) === record) {
             this.#instances.delete(moduleId);
@@ -1321,7 +1311,7 @@ export class FMRRuntime {
         }
 
         if (cleanupComplete) {
-          this.#releaseProviderPins(moduleId, integrationsProviderIds);
+          this.#capabilityManager.releaseProviderPins(moduleId, integrationsProviderIds);
 
           if (this.#controllers.get(moduleId) === controller) {
             this.#controllers.delete(moduleId);
@@ -1426,24 +1416,20 @@ export class FMRRuntime {
         );
       }
 
-      const dependents = this.#dependents.get(moduleId);
+      const dependents = this.#capabilityManager.getDependents(moduleId);
 
-      if (dependents && dependents.size > 0) {
+      if (dependents.length > 0) {
         throw runtimeError(
           'REPLACEMENT_FAILED',
           'runtime',
-          `cannot replace '${moduleId}' while active dependents retain its generation: ${[
-            ...dependents,
-          ]
-            .sort()
-            .join(', ')}`,
+          `cannot replace '${moduleId}' while active dependents retain its generation: ${dependents.join(', ')}`,
           moduleId,
           undefined,
           'dependency-ownership',
         );
       }
 
-      const integrations = this.#resolveCapabilities(resolved);
+      const integrations = this.#capabilityManager.resolve(resolved);
       const target = options?.mountTarget ?? previous.mountTarget;
       const previousHandle = previous.mountedHandle;
 
@@ -1525,7 +1511,7 @@ export class FMRRuntime {
         resolved.manifest.artifact.id,
         generation,
       );
-      this.#acquireProviderPins(stagingPin, integrations.providerIds);
+      this.#capabilityManager.acquireProviderPins(stagingPin, integrations.providerIds);
 
       try {
         const loadStartedAt = this.#monotonicNow();
@@ -1810,22 +1796,26 @@ export class FMRRuntime {
         this.#instances.set(moduleId, record);
         this.#controllers.set(moduleId, controller);
         this.#generations.set(moduleId, generation);
-        this.#releaseProviderPins(stagingPin, integrations.providerIds);
-        this.#releaseProviderPins(moduleId, previous.providerIds);
-        this.#acquireProviderPins(moduleId, integrations.providerIds);
+        this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
+        this.#capabilityManager.releaseProviderPins(moduleId, previous.providerIds);
+        this.#capabilityManager.acquireProviderPins(moduleId, integrations.providerIds);
 
         // Keep the old generation's providers pinned until its own cleanup has completed.
         const retiredPin = `__fmr_retired_${this.#newId()}`;
 
-        this.#acquireProviderPins(retiredPin, previous.providerIds);
+        this.#capabilityManager.acquireProviderPins(retiredPin, previous.providerIds);
 
         // The atomic adapter handoff has retired the old handle. The old record keeps ownership
         // until releaseMount succeeds, then module and resource cleanup can proceed.
         this.#failRecord(previous);
-        const oldClean = await this.#cleanupFailedActivation(previous, traceId, operationId);
+        const oldClean = await this.#recordLifecycle.cleanupFailedActivation(
+          previous,
+          traceId,
+          operationId,
+        );
 
         if (oldClean) {
-          this.#releaseProviderPins(retiredPin, previous.providerIds);
+          this.#capabilityManager.releaseProviderPins(retiredPin, previous.providerIds);
         } else {
           previous.pinOwnerId = retiredPin;
           const retired = this.#retiredInstances.get(moduleId) ?? [];
@@ -1868,7 +1858,11 @@ export class FMRRuntime {
               this.#failRecord(record);
             }
 
-            const clean = await this.#cleanupFailedActivation(record, traceId, operationId);
+            const clean = await this.#recordLifecycle.cleanupFailedActivation(
+              record,
+              traceId,
+              operationId,
+            );
 
             if (!clean) {
               record.pinOwnerId = stagingPin;
@@ -1877,11 +1871,11 @@ export class FMRRuntime {
               retired.push(record);
               this.#retiredInstances.set(moduleId, retired);
             } else {
-              this.#releaseProviderPins(stagingPin, integrations.providerIds);
+              this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
             }
           } else {
             controller.abort('replacement staging failed');
-            this.#releaseProviderPins(stagingPin, integrations.providerIds);
+            this.#capabilityManager.releaseProviderPins(stagingPin, integrations.providerIds);
           }
         } else if (record && this.#instances.get(moduleId) !== record) {
           // A commit call returned but violated its result contract (or publication failed).
@@ -1932,418 +1926,6 @@ export class FMRRuntime {
         this.#refreshSnapshots();
       }
     });
-  }
-
-  #resolveCapabilities(resolved: ResolvedModule): {
-    readonly loader: ReturnType<ModuleLoaderRegistry['require']>;
-    readonly adapter: ModuleAdapter;
-    readonly capabilities: Map<CapabilityId, CapabilityBinding>;
-    readonly providerIds: readonly ModuleId[];
-  } {
-    const loader = this.#loaders.require(resolved.manifest.loader.id, resolved.manifest.id);
-    const adapter = this.#adapters.require(resolved.manifest.adapter.id, resolved.manifest.id);
-    const capabilities = new Map<CapabilityId, CapabilityBinding>();
-    const providerIds = new Set<ModuleId>();
-
-    for (const dependency of resolved.dependencies) {
-      const providerId =
-        dependency.kind === 'module'
-          ? dependency.moduleId
-          : dependency.provider.kind === 'module'
-            ? dependency.provider.moduleId
-            : undefined;
-      const providerRecord = providerId === undefined ? undefined : this.#instances.get(providerId);
-
-      if (providerId !== undefined) {
-        if (
-          !providerRecord ||
-          this.#disposeRequested.has(providerId) ||
-          (providerRecord.state !== 'ready' && providerRecord.state !== 'mounted')
-        ) {
-          throw runtimeError(
-            'DEPENDENCY_CONFLICT',
-            'runtime',
-            `dependency provider '${providerId}' is not active`,
-            resolved.manifest.id,
-          );
-        }
-
-        providerIds.add(providerId);
-      }
-
-      if (dependency.kind !== 'capability') {
-        continue;
-      }
-
-      const binding =
-        dependency.provider.kind === 'host'
-          ? this.#hostCapabilities.get(dependency.capabilityId)
-          : providerRecord?.capabilities.get(dependency.capabilityId);
-
-      if (!binding) {
-        throw runtimeError(
-          'CAPABILITY_UNAVAILABLE',
-          'runtime',
-          `resolved capability '${dependency.capabilityId}' is not published by ` +
-            'its selected provider',
-          resolved.manifest.id,
-        );
-      }
-
-      const requirement = resolved.manifest.requires?.find(
-        (item) => item.id === dependency.capabilityId,
-      );
-
-      if (!requirement || !satisfiesVersionRange(binding.version, requirement.version)) {
-        throw runtimeError(
-          'CAPABILITY_UNAVAILABLE',
-          'runtime',
-          `capability '${dependency.capabilityId}' does not satisfy the manifest requirement`,
-          resolved.manifest.id,
-        );
-      }
-
-      capabilities.set(dependency.capabilityId, binding);
-    }
-
-    return { loader, adapter, capabilities, providerIds: Object.freeze([...providerIds].sort()) };
-  }
-
-  #acquireProviderPins(moduleId: ModuleId, providerIds: readonly ModuleId[]): void {
-    for (const providerId of providerIds) {
-      const dependents = this.#dependents.get(providerId) ?? new Set<ModuleId>();
-
-      dependents.add(moduleId);
-      this.#dependents.set(providerId, dependents);
-    }
-  }
-
-  #releaseProviderPins(moduleId: ModuleId, providerIds: readonly ModuleId[]): void {
-    for (const providerId of providerIds) {
-      const dependents = this.#dependents.get(providerId);
-
-      if (!dependents) {
-        continue;
-      }
-
-      dependents.delete(moduleId);
-
-      if (dependents.size === 0) {
-        this.#dependents.delete(providerId);
-      }
-    }
-  }
-
-  #registerHostCapability(binding: CapabilityBinding): void {
-    if (!isObject(binding) || typeof binding.id !== 'string' || !isObject(binding.version)) {
-      throw new TypeError('host capability binding must contain an id and semantic version');
-    }
-
-    if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(binding.id) || binding.id.length > 160) {
-      throw new TypeError('host capability id is invalid');
-    }
-
-    validateSemanticVersion(binding.version, `hostCapabilities['${binding.id}'].version`);
-
-    if (this.#hostCapabilities.has(binding.id)) {
-      throw new TypeError(`duplicate host capability '${binding.id}'`);
-    }
-
-    this.#hostCapabilities.set(
-      binding.id,
-      Object.freeze({
-        id: binding.id,
-        version: freezeVersion(binding.version),
-        value: binding.value,
-      }),
-    );
-  }
-
-  async #mountRecord(record: RuntimeInstanceRecord, target: MountTarget): Promise<void> {
-    if (record.state === 'mounted' && record.mountTarget?.id === target.id) {
-      return;
-    }
-
-    if (record.state !== 'ready') {
-      throw runtimeError(
-        'INVALID_TRANSITION',
-        'runtime',
-        `cannot mount '${record.manifest.id}' from state '${record.state}'`,
-        record.manifest.id,
-      );
-    }
-
-    if (!isMountableAdapter(record.adapter)) {
-      throw runtimeError(
-        'MOUNT_UNSUPPORTED',
-        'adapter',
-        `adapter '${record.adapter.id}' does not support mounting`,
-        record.manifest.id,
-      );
-    }
-
-    const adapter = record.adapter;
-
-    if (typeof target.id !== 'string' || target.id.length === 0) {
-      throw runtimeError(
-        'MOUNT_FAILED',
-        'host',
-        'mount target id must be a non-empty string',
-        record.manifest.id,
-      );
-    }
-
-    if (record.controller.signal.aborted) {
-      throw runtimeError(
-        'OPERATION_CANCELLED',
-        'runtime',
-        `mount of '${record.manifest.id}' was cancelled before preparation`,
-        record.manifest.id,
-      );
-    }
-
-    let prepared: PreparedMount | undefined;
-
-    this.#setState(record, 'preparing');
-
-    try {
-      prepared = await adapter.prepareMount(record.instance, target, record.context);
-
-      if (!isOpaqueToken(prepared)) {
-        throw new TypeError('adapter prepareMount() returned an invalid token');
-      }
-
-      record.preparedMount = prepared;
-
-      if (record.controller.signal.aborted) {
-        throw runtimeError(
-          'OPERATION_CANCELLED',
-          'runtime',
-          'mount was cancelled after preparation',
-          record.manifest.id,
-        );
-      }
-
-      this.#setState(record, 'prepared');
-      this.#setState(record, 'mounting');
-      const result: MountCommitResult = await adapter.commitMount(
-        prepared,
-        undefined,
-        record.context,
-      );
-
-      if (!isObject(result) || !isOpaqueToken(result.active) || result.retired !== undefined) {
-        throw new TypeError('adapter commitMount() returned an invalid initial mount result');
-      }
-
-      record.mountedHandle = result.active;
-      record.mountTarget = target;
-      delete record.preparedMount;
-      prepared = undefined;
-
-      if (record.controller.signal.aborted) {
-        throw runtimeError(
-          'OPERATION_CANCELLED',
-          'runtime',
-          'mount commit completed after cancellation',
-          record.manifest.id,
-        );
-      }
-
-      this.#setState(record, 'mounted');
-    } catch (cause) {
-      this.#failPartialMount(record);
-
-      if (record.preparedMount !== undefined) {
-        try {
-          await adapter.abortMount(
-            record.preparedMount,
-            createCleanupRuntimeContext(record.context),
-          );
-          delete record.preparedMount;
-        } catch (abortCause) {
-          throw runtimeError(
-            'MOUNT_FAILED',
-            'adapter',
-            `mount failed and adapter abortMount() also failed for '${record.manifest.id}'`,
-            record.manifest.id,
-            new AggregateError([cause, abortCause]),
-            'mount-abort',
-            true,
-          );
-        }
-      }
-
-      if (cause instanceof FMRRuntimeError) {
-        throw cause;
-      }
-
-      throw runtimeError(
-        'MOUNT_FAILED',
-        'adapter',
-        `adapter '${record.adapter.id}' failed to mount '${record.manifest.id}'`,
-        record.manifest.id,
-        cause,
-        'mount',
-      );
-    }
-  }
-
-  async #cleanupFailedActivation(
-    record: RuntimeInstanceRecord,
-    traceId: string,
-    operationId: string,
-  ): Promise<boolean> {
-    const cleanupRuntimeContext = createCleanupRuntimeContext(record.context);
-
-    if (record.preparedMount !== undefined) {
-      try {
-        if (!isMountableAdapter(record.adapter)) {
-          throw new TypeError(`adapter '${record.adapter.id}' lost its mount capability`);
-        }
-
-        await record.adapter.abortMount(record.preparedMount, cleanupRuntimeContext);
-        delete record.preparedMount;
-        delete record.mountReleaseFailure;
-      } catch (cause) {
-        record.mountReleaseFailure = Object.freeze({
-          phase: 'mount-release',
-          error: runtimeError(
-            'DISPOSAL_FAILED',
-            'adapter',
-            `adapter '${record.adapter.id}' could not abort a prepared mount`,
-            record.manifest.id,
-            cause,
-            'mount-abort',
-            true,
-          ).toRuntimeError(),
-        });
-        this.#emit(
-          traceId,
-          operationId,
-          record.manifest.id,
-          record,
-          'activate-cleanup',
-          'mount-abort',
-          'failure',
-          record.mountReleaseFailure.error,
-        );
-
-        return false;
-      }
-    }
-
-    if (record.mountedHandle !== undefined) {
-      try {
-        if (!isMountableAdapter(record.adapter)) {
-          throw new TypeError(`adapter '${record.adapter.id}' lost its mount capability`);
-        }
-
-        await record.adapter.releaseMount(record.mountedHandle, cleanupRuntimeContext);
-        delete record.mountedHandle;
-        delete record.mountTarget;
-        delete record.mountReleaseFailure;
-      } catch (cause) {
-        record.mountReleaseFailure = Object.freeze({
-          phase: 'mount-release',
-          error: runtimeError(
-            'DISPOSAL_FAILED',
-            'adapter',
-            `adapter '${record.adapter.id}' could not release a partially committed mount`,
-            record.manifest.id,
-            cause,
-            'mount-release',
-            true,
-          ).toRuntimeError(),
-        });
-        this.#emit(
-          traceId,
-          operationId,
-          record.manifest.id,
-          record,
-          'activate-cleanup',
-          'mount-release',
-          'failure',
-          record.mountReleaseFailure.error,
-        );
-
-        return false;
-      }
-    }
-
-    if (!record.moduleDisposeAttempted) {
-      record.moduleDisposeAttempted = true;
-
-      try {
-        await record.instance.dispose(cleanupRuntimeContext);
-        record.moduleDisposed = true;
-      } catch (cause) {
-        record.moduleDisposeFailure = Object.freeze({
-          phase: 'module-dispose',
-          error: runtimeError(
-            'DISPOSAL_FAILED',
-            'module',
-            `module '${record.manifest.id}' cleanup dispose() failed`,
-            record.manifest.id,
-            cause,
-            'module-dispose',
-          ).toRuntimeError(),
-        });
-        this.#emit(
-          traceId,
-          operationId,
-          record.manifest.id,
-          record,
-          'activate-cleanup',
-          'module-dispose',
-          'failure',
-          record.moduleDisposeFailure.error,
-        );
-      }
-    }
-
-    if (record.resourceReport === undefined) {
-      const cleanupContext: ResourceCleanupContext = Object.freeze({
-        moduleId: record.manifest.id,
-        instanceId: record.instanceId,
-        generation: record.generation,
-        signal: cleanupRuntimeContext.signal,
-      });
-
-      record.resourceReport = await record.resources.dispose(cleanupContext);
-    }
-
-    for (const failure of record.resourceReport.failures) {
-      this.#emit(
-        traceId,
-        operationId,
-        record.manifest.id,
-        record,
-        'activate-cleanup',
-        'resource-dispose',
-        'failure',
-        failure.error,
-      );
-    }
-
-    const cleanupSucceeded =
-      record.moduleDisposed &&
-      !record.moduleDisposeFailure &&
-      record.resourceReport.failures.length === 0;
-
-    if (!cleanupSucceeded) {
-      return false;
-    }
-
-    if (record.state === 'failed') {
-      this.#setState(record, 'disposing');
-    }
-
-    if (record.state === 'disposing') {
-      this.#setState(record, 'disposed');
-    }
-
-    return true;
   }
 
   #requireInstance(moduleId: ModuleId): RuntimeInstanceRecord {
