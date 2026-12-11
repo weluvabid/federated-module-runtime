@@ -32,6 +32,7 @@ import { validateSemanticVersion, versionToString } from './semver.js';
 import { RuntimeDiagnosticsStore } from './diagnostics.js';
 import { RuntimeCapabilityManager } from './runtime-capabilities.js';
 import { RuntimeActivationPolicy } from './runtime-activation-policy.js';
+import { RuntimeReplacementPolicy } from './runtime-replacement-policy.js';
 import { RuntimeRecordLifecycle, type RuntimeInstanceRecord } from './runtime-record-lifecycle.js';
 
 export interface FMRRuntimeOptions {
@@ -152,6 +153,7 @@ export class FMRRuntime {
   readonly diagnostics: RuntimeDiagnostics;
   readonly #capabilityManager: RuntimeCapabilityManager;
   readonly #activationPolicy: RuntimeActivationPolicy;
+  readonly #replacementPolicy: RuntimeReplacementPolicy;
   readonly #recordLifecycle: RuntimeRecordLifecycle;
   readonly #instances = new Map<ModuleId, RuntimeInstanceRecord>();
   readonly #retiredInstances = new Map<ModuleId, RuntimeInstanceRecord[]>();
@@ -182,6 +184,10 @@ export class FMRRuntime {
     this.#activationPolicy = new RuntimeActivationPolicy({
       createError: (moduleId, message) =>
         runtimeError('DEPENDENCY_CONFLICT', 'runtime', message, moduleId),
+    });
+    this.#replacementPolicy = new RuntimeReplacementPolicy({
+      createError: (code, origin, message, moduleId, phase) =>
+        runtimeError(code, origin, message, moduleId, undefined, phase),
     });
     this.#capabilityManager = new RuntimeCapabilityManager({
       loaders: options.loaders,
@@ -1369,84 +1375,17 @@ export class FMRRuntime {
         return;
       }
 
-      if ((this.#retiredInstances.get(moduleId)?.length ?? 0) > 0) {
-        throw runtimeError(
-          'REPLACEMENT_FAILED',
-          'runtime',
-          `module '${moduleId}' has an uncollected retired generation; retry its cleanup first`,
-          moduleId,
-          undefined,
-          'retirement',
-        );
-      }
-
-      const dependents = this.#capabilityManager.getDependents(moduleId);
-
-      if (dependents.length > 0) {
-        throw runtimeError(
-          'REPLACEMENT_FAILED',
-          'runtime',
-          `cannot replace '${moduleId}' while active dependents retain its generation: ${dependents.join(', ')}`,
-          moduleId,
-          undefined,
-          'dependency-ownership',
-        );
-      }
+      this.#replacementPolicy.validateOwnership(
+        moduleId,
+        this.#retiredInstances.get(moduleId)?.length ?? 0,
+        this.#capabilityManager.getDependents(moduleId),
+      );
 
       const integrations = this.#capabilityManager.resolve(resolved);
       const target = options?.mountTarget ?? previous.mountTarget;
       const previousHandle = previous.mountedHandle;
 
-      if (previousHandle !== undefined) {
-        if (
-          !isMountableAdapter(previous.adapter) ||
-          !previous.adapter.capabilities.atomicReplacement ||
-          integrations.adapter !== previous.adapter ||
-          !isMountableAdapter(integrations.adapter) ||
-          !integrations.adapter.capabilities.atomicReplacement
-        ) {
-          throw runtimeError(
-            'REPLACEMENT_FAILED',
-            'adapter',
-            `mounted module '${moduleId}' requires the same adapter with atomic replacement ` +
-              'support',
-            moduleId,
-            undefined,
-            'preflight',
-          );
-        }
-      }
-
-      if (previousHandle !== undefined && target === undefined) {
-        throw runtimeError(
-          'REPLACEMENT_FAILED',
-          'runtime',
-          `mounted module '${moduleId}' has no retained mount target`,
-          moduleId,
-          undefined,
-          'preflight',
-        );
-      }
-
-      if (target !== undefined) {
-        if (typeof target.id !== 'string' || target.id.length === 0) {
-          throw runtimeError(
-            'MOUNT_FAILED',
-            'host',
-            'mount target id must be a non-empty string',
-            moduleId,
-          );
-        }
-
-        if (!isMountableAdapter(integrations.adapter)) {
-          throw runtimeError(
-            'MOUNT_UNSUPPORTED',
-            'adapter',
-            `adapter '${integrations.adapter.id}' does not support mounting`,
-            moduleId,
-          );
-        }
-      }
+      this.#replacementPolicy.validateAdapter(previous, integrations, target);
 
       const traceId = this.#newId();
       const operationId = this.#newId();
