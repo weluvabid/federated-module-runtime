@@ -52,11 +52,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/federated-module-runtime/federated-module-runtime.git",
+    "url": "https://github.com/weluvabid/federated-module-runtime.git",
     "directory": "packages/react"
   },
-  "homepage": "https://github.com/federated-module-runtime/federated-module-runtime#readme",
+  "homepage": "https://github.com/weluvabid/federated-module-runtime#readme",
   "bugs": {
-    "url": "https://github.com/federated-module-runtime/federated-module-runtime/issues"
+    "url": "https://github.com/weluvabid/federated-module-runtime/issues"
   }
 }
