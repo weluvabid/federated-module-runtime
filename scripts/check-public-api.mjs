@@ -188,6 +188,11 @@ const packageContracts = {
     values: ['createWebpackModuleLoader'],
     types: ['WebpackModuleLoaderOptions', 'WebpackRemoteContainer', 'WebpackRemoteModule'],
   },
+  react: {
+    name: '@federated-module-runtime/react',
+    values: ['createReactModuleAdapter'],
+    types: ['ReactModuleFactory', 'ReactModuleInstance', 'ReactModuleNamespace'],
+  },
   opentelemetry: {
     name: '@federated-module-runtime/opentelemetry',
     values: ['instrumentRuntimeDiagnostics'],

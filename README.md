@@ -27,6 +27,8 @@ pnpm hooks:install
 - `@federated-module-runtime/opentelemetry` — optional OpenTelemetry API bridge for runtime events and decisions.
 - `@federated-module-runtime/dom` — optional framework-neutral browser DOM adapter with atomic root-element replacement.
 - `@federated-module-runtime/esm-loader` — optional native ECMAScript module acquisition integration.
+- `@federated-module-runtime/webpack` — optional Webpack 5 Module Federation remote-container integration.
+- `@federated-module-runtime/react` — optional React DOM lifecycle and atomic-mount adapter.
 
 ## End-to-end browser host
 

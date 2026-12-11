@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FMR React adapter integration fixture</title>
+    <script type="module">
+      import '/.browser-test/react-host.js';
+    </script>
+  </head>
+  <body>
+    <p id="runtime-status" role="status" aria-live="polite">Loading runtime…</p>
+    <button id="activate" type="button">Activate React catalog v1</button>
+    <button id="replace" type="button" disabled>Replace with React v2</button>
+    <button id="fail-replace" type="button" disabled>Attempt failed React replacement</button>
+    <button id="shutdown" type="button" disabled>Shutdown React runtime</button>
+    <div id="module-slot" data-testid="module-slot"></div>
+  </body>
+</html>
