@@ -362,6 +362,71 @@ describe('adapter boundary', () => {
     expect(context.signal.aborted).toBe(true);
   });
 
+  it('does not invoke an adapter when instantiation is already cancelled', async () => {
+    const controller = new AbortController();
+    const registeredAdapter = adapter();
+
+    controller.abort('superseded');
+
+    await expect(
+      instantiateModule(registeredAdapter, { manifest: manifest(), value: {} }, {
+        signal: controller.signal,
+      } as RuntimeContext),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        code: 'OPERATION_CANCELLED',
+        origin: 'adapter',
+      }),
+    );
+
+    expect(registeredAdapter.instantiate).not.toHaveBeenCalled();
+  });
+
+  it('attributes an instantiation rejection after cancellation to cancellation', async () => {
+    const controller = new AbortController();
+    const cause = new Error('adapter stopped during cancellation');
+    const racingAdapter = adapter({
+      instantiate: vi.fn(async () => {
+        controller.abort('superseded');
+        throw cause;
+      }),
+    });
+
+    await expect(
+      instantiateModule(racingAdapter, { manifest: manifest(), value: {} }, {
+        signal: controller.signal,
+      } as RuntimeContext),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        code: 'OPERATION_CANCELLED',
+        origin: 'adapter',
+        cause,
+      }),
+    );
+  });
+
+  it('wraps unreadable instance properties as an invalid adapter result', async () => {
+    const cause = new Error('instance getter failed');
+    const unreadableInstance = Object.defineProperty({ dispose: () => undefined }, 'initialize', {
+      get() {
+        throw cause;
+      },
+    });
+    const registeredAdapter = adapter({
+      instantiate: vi.fn(async () => unreadableInstance as unknown as ModuleInstance),
+    });
+
+    await expect(
+      instantiateModule(registeredAdapter, { manifest: manifest(), value: {} }, runtimeContext()),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        code: 'INVALID_ADAPTER_RESULT',
+        origin: 'adapter',
+        cause,
+      }),
+    );
+  });
+
   it('rejects adapters that do not own the manifest integration identity', async () => {
     await expect(
       instantiateModule(
