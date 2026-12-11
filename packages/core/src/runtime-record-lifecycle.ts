@@ -3,6 +3,7 @@ import type {
   CapabilityId,
   Generation,
   InstanceDisposalFailure,
+  InstanceDisposalReport,
   ModuleAdapter,
   ModuleId,
   ModuleInstance,
@@ -238,6 +239,124 @@ export class RuntimeRecordLifecycle {
         'mount',
       );
     }
+  }
+
+  async disposeRecord(
+    record: RuntimeInstanceRecord,
+    moduleId: ModuleId,
+  ): Promise<InstanceDisposalReport> {
+    const cleanupRuntimeContext = createCleanupRuntimeContext(record.context);
+    const failures: InstanceDisposalFailure[] = [];
+    let mountReleased = record.mountedHandle === undefined && record.preparedMount === undefined;
+
+    if (record.preparedMount !== undefined) {
+      try {
+        if (!isMountableAdapter(record.adapter)) {
+          throw new TypeError(`adapter '${record.adapter.id}' lost its mount capability`);
+        }
+
+        await record.adapter.abortMount(record.preparedMount, cleanupRuntimeContext);
+        delete record.preparedMount;
+        mountReleased = record.mountedHandle === undefined;
+      } catch (cause) {
+        failures.push(
+          Object.freeze({
+            phase: 'mount-release',
+            error: runtimeError(
+              'DISPOSAL_FAILED',
+              'adapter',
+              `adapter '${record.adapter.id}' failed to abort a prepared mount for '${moduleId}'`,
+              moduleId,
+              cause,
+              'mount-abort',
+              true,
+            ).toRuntimeError(),
+          }),
+        );
+      }
+    }
+
+    if (record.mountedHandle !== undefined) {
+      try {
+        if (!isMountableAdapter(record.adapter)) {
+          throw new TypeError(`adapter '${record.adapter.id}' lost its mount capability`);
+        }
+
+        await record.adapter.releaseMount(record.mountedHandle, cleanupRuntimeContext);
+        mountReleased = true;
+        delete record.mountedHandle;
+        delete record.mountTarget;
+        mountReleased = record.preparedMount === undefined;
+      } catch (cause) {
+        failures.push(
+          Object.freeze({
+            phase: 'mount-release',
+            error: runtimeError(
+              'DISPOSAL_FAILED',
+              'adapter',
+              `adapter '${record.adapter.id}' failed to release mount for '${moduleId}'`,
+              moduleId,
+              cause,
+              'mount-release',
+              true,
+            ).toRuntimeError(),
+          }),
+        );
+      }
+    }
+
+    if (failures.length === 0 && !record.moduleDisposeAttempted) {
+      record.moduleDisposeAttempted = true;
+
+      try {
+        await record.instance.dispose(cleanupRuntimeContext);
+        record.moduleDisposed = true;
+      } catch (cause) {
+        record.moduleDisposeFailure = Object.freeze({
+          phase: 'module-dispose',
+          error: runtimeError(
+            'DISPOSAL_FAILED',
+            'module',
+            `module '${moduleId}' dispose() failed`,
+            moduleId,
+            cause,
+            'module-dispose',
+          ).toRuntimeError(),
+        });
+      }
+    }
+
+    if (failures.length === 0 && record.resourceReport === undefined) {
+      const resourceCleanupContext: ResourceCleanupContext = Object.freeze({
+        moduleId,
+        instanceId: record.instanceId,
+        generation: record.generation,
+        signal: cleanupRuntimeContext.signal,
+      });
+
+      record.resourceReport = await record.resources.dispose(resourceCleanupContext);
+    }
+
+    if (record.moduleDisposeFailure) {
+      failures.push(record.moduleDisposeFailure);
+    }
+
+    for (const failure of record.resourceReport?.failures ?? []) {
+      failures.push(Object.freeze({ phase: 'module-dispose', error: failure.error }));
+    }
+
+    return Object.freeze({
+      mountReleased,
+      moduleDisposed: record.moduleDisposed,
+      resources:
+        record.resourceReport ??
+        Object.freeze({
+          attempted: 0,
+          disposed: 0,
+          failures: Object.freeze([]),
+        }),
+      failures: Object.freeze(failures),
+    });
   }
 
   async cleanupFailedActivation(
