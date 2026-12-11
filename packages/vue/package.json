@@ -1,0 +1,60 @@
+{
+  "name": "@federated-module-runtime/vue",
+  "version": "0.1.0",
+  "description": "Vue 3 DOM adapter for Federated Module Runtime",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup --config tsup.config.ts",
+    "clean": "node -e \"import('node:fs').then(({ rmSync }) => rmSync('dist', { recursive: true, force: true }))\"",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "@federated-module-runtime/contracts": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": ">=3.5.0 <4"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "federated-modules",
+    "module-runtime",
+    "vue",
+    "adapter"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/federated-module-runtime/federated-module-runtime.git",
+    "directory": "packages/vue"
+  },
+  "homepage": "https://github.com/federated-module-runtime/federated-module-runtime#readme",
+  "bugs": {
+    "url": "https://github.com/federated-module-runtime/federated-module-runtime/issues"
+  }
+}

@@ -29,6 +29,7 @@ pnpm hooks:install
 - `@federated-module-runtime/esm-loader` — optional native ECMAScript module acquisition integration.
 - `@federated-module-runtime/webpack` — optional Webpack 5 Module Federation remote-container integration.
 - `@federated-module-runtime/react` — optional React DOM lifecycle and atomic-mount adapter.
+- `@federated-module-runtime/vue` — optional Vue 3 DOM lifecycle and atomic-mount adapter.
 
 ## End-to-end browser host
 

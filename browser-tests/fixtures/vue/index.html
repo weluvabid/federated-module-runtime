@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FMR Vue adapter fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>FMR Vue adapter fixture</h1>
+      <p id="runtime-status" role="status">Loading Vue runtime</p>
+      <section id="module-slot" data-testid="module-slot"></section>
+      <div>
+        <button id="activate" type="button">Activate Vue catalog v1</button>
+        <button id="fail-replace" type="button" disabled>Attempt failed Vue replacement</button>
+        <button id="replace" type="button" disabled>Replace with Vue v2</button>
+        <button id="shutdown" type="button" disabled>Shutdown Vue runtime</button>
+      </div>
+    </main>
+    <script type="module" src="/.browser-test/vue-host.js"></script>
+  </body>
+</html>

@@ -193,6 +193,11 @@ const packageContracts = {
     values: ['createReactModuleAdapter'],
     types: ['ReactModuleFactory', 'ReactModuleInstance', 'ReactModuleNamespace'],
   },
+  vue: {
+    name: '@federated-module-runtime/vue',
+    values: ['createVueModuleAdapter'],
+    types: ['VueModuleFactory', 'VueModuleInstance', 'VueModuleNamespace'],
+  },
   opentelemetry: {
     name: '@federated-module-runtime/opentelemetry',
     values: ['instrumentRuntimeDiagnostics'],
