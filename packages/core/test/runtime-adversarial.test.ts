@@ -451,4 +451,154 @@ describe('FMRRuntime adversarial validation', () => {
     expect(disposed.sort()).toEqual(['commit.race-artifact', 'commit.race-v2']);
     expect(runtime.inspect('commit.race')).toHaveLength(0);
   });
+
+  it('blocks replacement until a failed retired generation is collected', async () => {
+    const releaseAttempts = new Map<MountedHandle, number>();
+    const released: string[] = [];
+    const disposed: string[] = [];
+    let generation = 0;
+    const adapter: ModuleAdapter = {
+      id: 'multi-retirement',
+      contractVersion: 1,
+      capabilities: { mount: true, atomicReplacement: true },
+      instantiate: (loaded) => ({
+        initialize: () => undefined,
+        dispose: () => {
+          disposed.push(loaded.manifest.artifact.id);
+        },
+      }),
+      prepareMount: async () => ({ value: 'prepared' }),
+      commitMount: async (_prepared: PreparedMount, previous: MountedHandle | undefined) => {
+        const active = { value: `handle-${++generation}` };
+
+        return previous === undefined ? { active } : { active, retired: previous };
+      },
+      abortMount: async () => undefined,
+      releaseMount: async (mounted) => {
+        const attempts = (releaseAttempts.get(mounted) ?? 0) + 1;
+
+        releaseAttempts.set(mounted, attempts);
+        released.push(String(mounted.value));
+
+        if (attempts === 1) {
+          throw new Error(`temporary release failure: ${String(mounted.value)}`);
+        }
+      },
+    };
+    const { runtime } = setup({ adapter });
+    const first = manifest('retirement.chain', 'artifact-v1');
+    const second = { ...first, artifact: { ...first.artifact, id: 'artifact-v2' } };
+    const third = { ...first, artifact: { ...first.artifact, id: 'artifact-v3' } };
+    const target = { id: 'root', value: {} };
+    const activationOptions = {
+      mountTargets: new Map([['retirement.chain', target]]),
+    };
+
+    await runtime.activate(
+      plan(resolvedModule({ ...first, adapter: { id: 'multi-retirement' } })),
+      activationOptions,
+    );
+    await runtime.replace(plan(resolvedModule({ ...second, adapter: { id: 'multi-retirement' } })));
+
+    expect(runtime.inspect('retirement.chain')).toMatchObject([
+      { artifactId: 'artifact-v2', generation: 2, ownership: 'current', state: 'mounted' },
+      {
+        artifactId: 'artifact-v1',
+        generation: 1,
+        ownership: 'retired',
+        state: 'failed',
+        cleanup: { mount: 'published', retryable: true },
+      },
+    ]);
+    expect(disposed).toEqual([]);
+
+    await expect(
+      runtime.replace(plan(resolvedModule({ ...third, adapter: { id: 'multi-retirement' } }))),
+    ).rejects.toThrow('has an uncollected retired generation; retry its cleanup first');
+
+    const firstRetry = await runtime.retryRetired('retirement.chain');
+
+    expect(firstRetry).toHaveLength(1);
+    expect(firstRetry[0]).toMatchObject({
+      mountReleased: true,
+      moduleDisposed: true,
+      failures: [],
+    });
+    expect(disposed).toEqual(['artifact-v1']);
+
+    await runtime.replace(plan(resolvedModule({ ...third, adapter: { id: 'multi-retirement' } })));
+    expect(runtime.inspect('retirement.chain')).toMatchObject([
+      { artifactId: 'artifact-v3', generation: 3, ownership: 'current', state: 'mounted' },
+      {
+        artifactId: 'artifact-v2',
+        generation: 2,
+        ownership: 'retired',
+        state: 'failed',
+        cleanup: { mount: 'published', retryable: true },
+      },
+    ]);
+
+    const secondRetry = await runtime.retryRetired('retirement.chain');
+
+    expect(secondRetry).toHaveLength(1);
+    expect(secondRetry[0]).toMatchObject({
+      mountReleased: true,
+      moduleDisposed: true,
+      failures: [],
+    });
+    expect(released).toEqual(['handle-1', 'handle-1', 'handle-2', 'handle-2']);
+    expect(disposed).toEqual(['artifact-v1', 'artifact-v2']);
+    expect(runtime.inspect('retirement.chain')).toMatchObject([
+      { artifactId: 'artifact-v3', generation: 3, ownership: 'current', state: 'mounted' },
+    ]);
+  });
+
+  it('retains a retired generation after one-shot module disposal fails', async () => {
+    const resourceCleanup = vi.fn();
+    const dispose = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('transient module disposal failure');
+      })
+      .mockImplementation(() => undefined);
+    const { runtime } = setup({
+      instantiate: (loaded) => ({
+        initialize: (context: RuntimeContext) => {
+          if (loaded.manifest.artifact.id === 'resource-v1') {
+            context.resources.add(resourceCleanup);
+          }
+        },
+        dispose,
+      }),
+    });
+    const first = manifest('resource.retry', 'resource-v1');
+    const second = { ...first, artifact: { ...first.artifact, id: 'resource-v2' } };
+
+    await runtime.activate(plan(resolvedModule(first)));
+    await runtime.replace(plan(resolvedModule(second)));
+
+    expect(runtime.inspect('resource.retry')).toMatchObject([
+      { artifactId: 'resource-v2', ownership: 'current', state: 'ready' },
+      {
+        artifactId: 'resource-v1',
+        ownership: 'retired',
+        state: 'failed',
+        cleanup: { mount: 'none', module: 'failed', resources: 'disposed', retryable: false },
+      },
+    ]);
+    expect(resourceCleanup).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+
+    const reports = await runtime.retryRetired('resource.retry');
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ moduleDisposed: false });
+    expect(reports[0]?.failures).toHaveLength(1);
+    expect(resourceCleanup).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(runtime.inspect('resource.retry')).toMatchObject([
+      { artifactId: 'resource-v2', ownership: 'current', state: 'ready' },
+      { artifactId: 'resource-v1', ownership: 'retired', state: 'failed' },
+    ]);
+  });
 });
