@@ -4,7 +4,7 @@ import type {
   RegistrySnapshot,
   SemanticVersion,
 } from '@federated-module-runtime/contracts';
-import { FMRRuntimeError } from './errors.js';
+import { FMRRuntimeError, invalidManifest } from './errors.js';
 import { assertModuleId, normalizeManifest, canonicalManifest } from './manifest.js';
 import { compareVersions, validateSemanticVersion, versionToString } from './semver.js';
 
@@ -48,6 +48,75 @@ function compareManifestOrder(left: ModuleManifest, right: ModuleManifest): numb
   }
 
   return compareVersions(left.version, right.version);
+}
+
+function snapshotBatchInputs(inputs: readonly unknown[]): unknown[] {
+  try {
+    if (!Array.isArray(inputs)) {
+      throw invalidManifest('registerMany expects an array');
+    }
+
+    if (Object.getPrototypeOf(inputs) !== Array.prototype) {
+      throw invalidManifest('registerMany expects a standard array');
+    }
+
+    const ownKeys = Reflect.ownKeys(inputs);
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(inputs, 'length');
+
+    if (
+      !lengthDescriptor ||
+      !('value' in lengthDescriptor) ||
+      !Number.isSafeInteger(lengthDescriptor.value) ||
+      lengthDescriptor.value < 0
+    ) {
+      throw invalidManifest('registerMany has an invalid array length');
+    }
+
+    const length = lengthDescriptor.value;
+    const entries = new Map<number, unknown>();
+
+    for (const key of ownKeys) {
+      if (key === 'length') {
+        continue;
+      }
+
+      if (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key)) {
+        throw invalidManifest('registerMany contains a non-index array property');
+      }
+
+      const index = Number(key);
+
+      if (!Number.isSafeInteger(index) || index >= length) {
+        throw invalidManifest('registerMany contains a non-index array property');
+      }
+
+      const descriptor = Object.getOwnPropertyDescriptor(inputs, key);
+
+      if (!descriptor || !('value' in descriptor)) {
+        throw invalidManifest(`registerMany contains an accessor entry at index ${index}`);
+      }
+
+      entries.set(index, descriptor.value);
+    }
+
+    const snapshot: unknown[] = [];
+
+    for (let index = 0; index < length; index += 1) {
+      if (!entries.has(index)) {
+        throw invalidManifest(`registerMany contains a sparse entry at index ${index}`);
+      }
+
+      snapshot.push(entries.get(index));
+    }
+
+    return snapshot;
+  } catch (error) {
+    if (error instanceof FMRRuntimeError) {
+      throw error;
+    }
+
+    throw invalidManifest('registerMany could not inspect the input array', error);
+  }
 }
 
 /**
@@ -124,26 +193,11 @@ export class ModuleRegistry {
 
   /** Validates the entire batch before committing any mutation. */
   registerMany(inputs: readonly unknown[]): RegistryMutationResult {
-    if (!Array.isArray(inputs)) {
-      throw new FMRRuntimeError({
-        code: 'INVALID_MANIFEST',
-        origin: 'registry',
-        message: 'registerMany expects an array',
-      });
-    }
-
+    const batch = snapshotBatchInputs(inputs);
     const normalized: ModuleManifest[] = [];
 
-    for (let index = 0; index < inputs.length; index += 1) {
-      if (!Object.hasOwn(inputs, index)) {
-        throw new FMRRuntimeError({
-          code: 'INVALID_MANIFEST',
-          origin: 'registry',
-          message: `registerMany contains a sparse entry at index ${index}`,
-        });
-      }
-
-      normalized.push(normalizeManifest(inputs[index]));
+    for (const input of batch) {
+      normalized.push(normalizeManifest(input));
     }
 
     const staged = new Map<string, ModuleManifest>();

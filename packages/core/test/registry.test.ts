@@ -77,6 +77,66 @@ describe('ModuleRegistry', () => {
     expect(registry.revision).toBe(0);
   });
 
+  it('snapshots batch arrays without invoking property get traps', () => {
+    const registry = new ModuleRegistry({ id: 'checkout-app' });
+    let invoked = false;
+    const batch = new Proxy([manifest(1)], {
+      get() {
+        invoked = true;
+        throw new Error('get trap must not run');
+      },
+    });
+
+    expect(registry.registerMany(batch)).toEqual({ changed: true, revision: 1 });
+    expect(invoked).toBe(false);
+  });
+
+  it('rejects sparse, accessor-backed and custom-property batch arrays', () => {
+    const registry = new ModuleRegistry({ id: 'checkout-app' });
+    const sparse = new Array(1);
+    const accessor: unknown[] = [];
+
+    Object.defineProperty(accessor, '0', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        throw new Error('accessor must not run');
+      },
+    });
+    accessor.length = 1;
+    const custom = [manifest(1)] as unknown[] & { extra?: boolean };
+
+    custom.extra = true;
+
+    for (const batch of [sparse, accessor, custom]) {
+      expect(() => registry.registerMany(batch)).toThrow(FMRRuntimeError);
+    }
+
+    expect(registry.size).toBe(0);
+    expect(registry.revision).toBe(0);
+  });
+
+  it('normalizes hostile batch proxy inspection failures', () => {
+    const registry = new ModuleRegistry({ id: 'checkout-app' });
+    const batch = new Proxy([manifest(1)], {
+      ownKeys() {
+        throw new Error('ownKeys trap failed');
+      },
+    });
+
+    try {
+      registry.registerMany(batch);
+      throw new Error('expected registration to fail');
+    } catch (error) {
+      expect(error).toBeInstanceOf(FMRRuntimeError);
+      expect((error as FMRRuntimeError).code).toBe('INVALID_MANIFEST');
+      expect((error as FMRRuntimeError).cause).toBeInstanceOf(Error);
+    }
+
+    expect(registry.size).toBe(0);
+    expect(registry.revision).toBe(0);
+  });
+
   it('preserves prior snapshots and supports guarded unregister', () => {
     const registry = new ModuleRegistry({ id: 'checkout-app' });
 
