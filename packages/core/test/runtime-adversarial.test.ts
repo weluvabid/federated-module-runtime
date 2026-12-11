@@ -174,6 +174,79 @@ describe('FMRRuntime adversarial validation', () => {
     expect(runtime.snapshot().instances).toHaveLength(count);
   });
 
+  it('aborts and drains a fan-out of independent activations during shutdown', async () => {
+    const count = 12;
+    const allInitializationsStarted = deferred<void>();
+    const allSignalsAborted = deferred<void>();
+    const releaseInitializations = deferred<void>();
+    const disposed: string[] = [];
+    let started = 0;
+    let aborted = 0;
+    const { runtime } = setup({
+      instantiate: (loaded) => ({
+        initialize: async (context: RuntimeContext) => {
+          context.signal.addEventListener(
+            'abort',
+            () => {
+              aborted += 1;
+
+              if (aborted === count) {
+                allSignalsAborted.resolve();
+              }
+            },
+            { once: true },
+          );
+          started += 1;
+
+          if (started === count) {
+            allInitializationsStarted.resolve();
+          }
+
+          await releaseInitializations.promise;
+        },
+        dispose: () => {
+          disposed.push(loaded.manifest.id);
+        },
+      }),
+    });
+    const moduleIds = Array.from({ length: count }, (_, index) => `shutdown.fanout.${index}`);
+    const activations = moduleIds.map((moduleId) =>
+      runtime.activate(plan(resolvedModule(manifest(moduleId)))),
+    );
+
+    await allInitializationsStarted.promise;
+    expect(started).toBe(count);
+    const shutdown = runtime.shutdown();
+
+    await allSignalsAborted.promise;
+    expect(aborted).toBe(count);
+    expect(disposed).toHaveLength(0);
+
+    releaseInitializations.resolve();
+    const activationResults = await Promise.allSettled(activations);
+
+    expect(activationResults).toHaveLength(count);
+    expect(
+      activationResults.every(
+        (result) =>
+          result.status === 'rejected' &&
+          typeof result.reason === 'object' &&
+          result.reason !== null &&
+          'code' in result.reason &&
+          result.reason.code === 'OPERATION_CANCELLED',
+      ),
+    ).toBe(true);
+    // Failed activations perform their own cleanup before shutdown reaches disposal.
+    await expect(shutdown).resolves.toEqual([]);
+
+    expect(disposed.sort()).toEqual([...moduleIds].sort());
+    expect(runtime.snapshot().instances).toHaveLength(0);
+
+    for (const moduleId of moduleIds) {
+      expect(runtime.inspect(moduleId)).toHaveLength(0);
+    }
+  });
+
   it('cancels initialization on disposal and waits for cleanup before reporting completion', async () => {
     const initializeStarted = deferred<void>();
     const releaseInitialize = deferred<void>();
