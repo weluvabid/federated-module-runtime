@@ -35,7 +35,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - run: FMR_PAGES_BUILD=true pnpm build
       - name: Verify GitHub Pages asset paths
         run: grep -Fq "/${GITHUB_REPOSITORY#*/}/assets/" examples/vite-demo/dist/index.html
