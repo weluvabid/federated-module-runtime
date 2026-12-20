@@ -2,17 +2,11 @@
 
 **FMR is a coordination runtime for independently developed frontend modules.** It gives a host
 platform one place to define and apply integration policy across module identity, versions,
-dependencies, capabilities, artifact loading, framework integration and lifecycle.
+dependencies, capabilities, artifact loading, framework integration, and lifecycle.
 
-I started FMR after running into the same problem across cross-team frontend work: teams built
-federated modules independently, then each team made its own decisions about how those modules
-should be loaded, connected, mounted and replaced. Those decisions often worked locally. Across the
-application, they produced inconsistent integration rules, cross-team friction and technical debt
-that the platform team had to absorb.
+When teams solve loading, connecting, mounting, and replacing independently for federated modules, what works locally creates inconsistent integration rules, friction, and platform debt globally. FMR exists to fix that.
 
-I wanted those rules to live in explicit contracts and a runtime, not in assumptions every team had
-to rediscover. Teams keep ownership of their modules. The platform defines the integration policy.
-FMR coordinates how the modules work together.
+The platform defines the integration policy through explicit contracts and a runtime; FMR coordinates how modules work together, while teams retain ownership of their modules.
 
 ## What FMR coordinates
 
@@ -27,7 +21,7 @@ FMR coordinates how the modules work together.
 | Replacement           | Generation staging and atomic mount publication                                         |
 | Diagnostics           | Lifecycle events, resolution decisions, inspection and traces                           |
 
-The host owns the registry, resolution policy, integration registrations and mount targets. FMR
+The host owns the registry, resolution policy, integration registrations, and mount targets. FMR
 applies those choices through one runtime contract. Core stays framework- and delivery-agnostic;
 framework lifecycle lives in adapters, and artifact acquisition lives in loaders.
 
@@ -48,17 +42,17 @@ flowchart TD
     E --> L[Diagnostics]
 ```
 
-1. **Manifests** describe module identity, artifact, loader, adapter, dependencies and capabilities.
+1. **Manifests** describe module identity, artifact, loader, adapter, dependencies, and capabilities.
 2. **The registry** validates and stores module versions in immutable snapshots.
-3. **The planner** selects compatible versions, resolves providers and produces a dependency-first
+3. **The planner** selects compatible versions, resolves providers, and produces a dependency-first
    plan.
 4. **Loaders** acquire the selected module artifact.
 5. **Adapters** create the framework-specific module instance and implement its mount lifecycle.
-6. **The runtime** coordinates activation, updates, replacement, cleanup and shutdown.
+6. **The runtime** coordinates activation, updates, replacement, cleanup, and shutdown.
 7. **Diagnostics** expose the decisions and lifecycle events to the host.
 
-Loaders and adapters are separate integration points. A loader answers _where does this module come
-from?_ An adapter answers _how does this module participate in the runtime and its host?_ The core
+Loaders and adapters are separate integration points. A loader answers: _where does this module come
+from?_ An adapter answers: _how does this module participate in the runtime and its host?_ The core
 coordinates both through the contracts package.
 
 ## Design principles
@@ -69,8 +63,7 @@ coordinates both through the contracts package.
   and a versioned policy revision.
 - **Keep acquisition separate from lifecycle.** Delivery systems provide module namespaces;
   framework adapters translate those namespaces into FMR instances.
-- **Preserve module ownership.** Each module generation owns its lifecycle instance and registered
-  resources. The runtime coordinates when those resources become active and when they are released.
+- **Preserve module ownership.** Generations own their lifecycle and resources; the runtime coordinates activation and release.
 - **Stage before publishing.** Replacement prepares a new generation before the adapter performs the
   mount handoff.
 - **Make decisions observable.** Resolution decisions and lifecycle events carry stable sequence
@@ -110,12 +103,12 @@ pnpm dev
 ```
 
 The [golden-path demo guide](examples/vite-demo/README.md) explains the host composition, module
-artifacts, replacement sequence and GitHub Pages deployment.
+artifacts, replacement sequence, and GitHub Pages deployment.
 
 ### Native ESM host example
 
 The focused [browser host example](examples/browser-host/README.md) demonstrates native ESM loading,
-the DOM adapter, atomic replacement and OpenTelemetry diagnostics without a framework runtime.
+the DOM adapter, atomic replacement, and OpenTelemetry diagnostics without a framework runtime.
 
 ## Packages
 

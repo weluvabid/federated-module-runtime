@@ -52,8 +52,8 @@ loaders.register(webpackLoader);
 ```
 
 `__webpack_share_scopes__` and `__webpack_init_sharing__` come from the Webpack-built host runtime.
-A host without Webpack-managed shared dependencies can provide a compatible share-scope object and
-omit `initializeSharing`.
+Hosts can provide a compatible share-scope object directly and omit `initializeSharing` when
+Webpack-managed shared dependencies are not required.
 
 The host loads the remote entry script and makes its container available before FMR invokes the
 loader. The manifest selects the loader with `loader.id: 'webpack-mf'` and supplies `scope` and

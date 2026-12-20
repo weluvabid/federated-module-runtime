@@ -59,9 +59,9 @@ selected adapter interprets that value.
 An adapter instantiates the loaded namespace into a `ModuleInstance` and declares its mount
 capabilities:
 
-- `mount: false` — lifecycle integration without a mount target. - `mount: true, atomicReplacement:
-false` — mount and release support. - `mount: true, atomicReplacement: true` — mount support with
-  an atomic handoff between generations.
+- `mount: false` — lifecycle integration without a mount target.
+- `mount: true, atomicReplacement: false` — mount and release support.
+- `mount: true, atomicReplacement: true` — mount support with an atomic handoff between generations.
 
 Mounting adapters implement `prepareMount`, `commitMount`, `abortMount` and `releaseMount`. Prepared
 tokens and mounted handles are opaque to core and remain owned by their adapter.
