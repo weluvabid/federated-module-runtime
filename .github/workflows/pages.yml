@@ -40,7 +40,7 @@ jobs:
       - name: Verify GitHub Pages asset paths
         run: grep -Fq "/${GITHUB_REPOSITORY#*/}/assets/" examples/vite-demo/dist/index.html
       - run: pnpm --filter @federated-module-runtime/golden-path-demo typecheck
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: examples/vite-demo/dist
 
